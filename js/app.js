@@ -73,6 +73,8 @@ async function refreshHome() {
   // Spielerliste jedes Mal neu laden, damit neu registrierte Spieler sofort auftauchen
   const [profiles, running, last] = await Promise.all([db.profiles(), db.runningGames(S.me.id), db.lastMatch(S.me.id)]);
   S.profiles = profiles; S.running = running; S.last = last[0] || null;
+  // Verlauf für die Kennzahlen auf der Startseite und in der Statistik
+  db.history(S.me.id).then((h) => { S.hist = h; if (S.tab === 'start' || S.tab === 'stats') render(); }).catch(() => {});
 }
 
 function authView() {
@@ -121,30 +123,66 @@ function tabsView() {
 
 /* ---------------- Start ---------------- */
 
+const TRAIN_DEFAULTS = { atc: {}, score20: { target: 20, rounds: 10 }, c121: { darts: 12 }, doubles: {} };
+
+function trainResult(mode) {
+  const g = [...(S.hist || [])].reverse().find((x) => x.mode === mode && x.players[0] === S.me.id && x.status === 'finished' && x.throws.length);
+  if (!g) return { text: 'Noch nicht gespielt', settings: null };
+  const r = L.replayTraining(mode, g.throws, g.settings);
+  let text = '';
+  if (mode === 'atc' || mode === 'doubles') text = r.done ? `Zuletzt ${r.darts} Darts` : `Zuletzt ${pct(r.rate)} Treffer`;
+  else if (mode === 'score20') text = `Zuletzt ${r.points} Pkt. auf ${r.target}`;
+  else text = `Zuletzt ${r.success} von ${r.attempts} geschafft`;
+  return { text, settings: g.settings };
+}
+
 function startView() {
   const opp = opponent();
+  const me = S.me.id;
   const run = S.running.find((g) => g.mode === 'x01');
-  const last = S.last;
-  let lastHtml = '<div class="empty">Noch kein Match gespielt.</div>';
-  if (last) {
-    const lu = lineup(last);
-    const st = L.replayX01((last.darts_throws || []).sort((a, b) => a.seq - b.seq), lu.map((p) => p.key), last.settings);
-    const win = who(last, st.winner || last.winner);
-    lastHtml = `<div class="lbl">Letztes Match · ${new Date(last.finished_at || last.created_at).toLocaleDateString('de-DE')}</div>
-      <div class="row" style="margin-top:4px"><span class="c ${cTxt(win.color)}" style="font-size:22px">${esc(win.name)} gewinnt</span>
-      <span class="lbl" style="text-align:right">${esc(lu.filter((p) => p.key !== win.key).map((p) => p.name).join(', '))}</span></div>`;
+  const hist = S.hist || [];
+  const s30 = L.x01Stats(filterRange(hist, 30), me), p30 = L.x01Stats(filterRange(hist, 30, 30), me);
+  const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const week = hist.filter((g) => new Date(g.created_at) >= monday && g.status === 'finished');
+  const gamesWeek = week.filter((g) => g.mode === 'x01').length;
+  const trainWeek = week.filter((g) => g.mode !== 'x01').length;
+  const best = L.x01Stats(hist, me).bestCheckout;
+    // Duell-Bilanz
+  let duel = '';
+  if (opp) {
+    const fin = hist.filter((g) => { const k = L.lineupKeys(g); return g.mode === 'x01' && g.status === 'finished' && k.length === 2 && k.includes(opp.id); });
+    const wins = (pid) => fin.filter((g) => L.replayX01(g.throws, L.lineupKeys(g), g.settings).winner === pid).length;
+    const a = wins(me), b = wins(opp.id), tot = a + b;
+    const last = S.last;
+    let lastTxt = 'Noch kein Match gespielt';
+    if (last) {
+      const st = L.replayX01((last.darts_throws || []).sort((x, y) => x.seq - y.seq), L.lineupKeys(last), last.settings);
+      const w = who(last, st.winner || last.winner);
+      const d = new Date(last.finished_at || last.created_at);
+      const day = d.toDateString() === new Date().toDateString() ? 'heute' : d.toLocaleDateString('de-DE');
+      const co = st.legWins.length ? st.log.filter((e) => e.player === w.key).pop() : null;
+      lastTxt = `Letztes Match ${day} · ${esc(w.name)} gewinnt${co ? ' mit ' + L.label(co.segment, co.mult) : ''}`;
+    }
+    duel = `<div class="card">
+      <div class="row"><span class="c ${cls(me)}" style="font-size:22px">${esc(S.me.name)} ${a}</span><span class="lbl">Duell</span><span class="c ${cls(opp.id)}" style="font-size:22px">${b} ${esc(opp.name)}</span></div>
+      <div class="duelbar">${tot ? `<i class="${grad(me)}" style="width:${(a / tot) * 100}%"></i><i class="${grad(opp.id)}" style="width:${(b / tot) * 100}%"></i>` : '<i style="width:100%;background:var(--card2)"></i>'}</div>
+      <div class="lbl">${lastTxt}</div></div>`;
   }
+  const delta = s30.avg != null && p30.avg != null ? `<span class="${s30.avg >= p30.avg ? 'up' : 'down'}" style="font-size:16px"> ${s30.avg >= p30.avg ? '▲' : '▼'} ${fmt(Math.abs(s30.avg - p30.avg))}</span>` : '';
   return `<div class="view">
     <div class="row"><div><div class="lbl">Hallo</div><div class="c h1">${esc(S.me.name)}</div></div>
-      <button class="iconbtn" data-a="logout" aria-label="Abmelden">${ICON.out}</button></div>
-    ${run ? `<button class="card tap" style="text-align:left;border:1.5px solid var(--acc1)" data-a="resume" data-v="${run.id}"><div class="c h2">Laufendes Spiel</div><div style="font-size:13px">${esc(names(run))} · Weiterspielen</div></button>` : ''}
-    <button class="card tap ${grad(S.me.id)}" style="text-align:left" data-a="tab" data-v="play"><div class="c" style="font-size:26px">501 starten</div>
-      <div style="font-size:13px">${opp ? 'Mit ' + esc(opp.name) + ', Gästen oder allein' : 'Allein oder mit Gästen'}</div></button>
-    <div class="card grow" style="display:flex;flex-direction:column;justify-content:center">
-      <div class="c h2" style="margin-bottom:4px">Training</div>
-      <div class="list">${Object.entries(L.TRAININGS).map(([k, t]) => `<button data-a="pickTrain" data-v="${k}"><span>${t.name}</span><span class="pill">${t.level}</span></button>`).join('')}</div>
+      <div class="row" style="gap:12px"><div style="text-align:right"><div class="lbl">Ø 30 Tage</div><div class="c" style="font-size:28px">${fmt(s30.avg)}${delta}</div></div>
+      <button class="iconbtn" data-a="logout" aria-label="Abmelden">${ICON.out}</button></div></div>
+    ${run ? `<button class="card tap ${grad(me)}" style="text-align:left;padding:15px" data-a="resume" data-v="${run.id}"><div class="c" style="font-size:28px">Weiterspielen</div><div style="font-size:13px">${esc(names(run))}</div></button>`
+      : `<button class="card tap ${grad(me)}" style="text-align:left;padding:15px" data-a="tab" data-v="play"><div class="c" style="font-size:28px">501 starten</div><div style="font-size:13px">${opp ? 'Mit ' + esc(opp.name) + ', Gästen oder allein' : 'Allein oder mit Gästen'}</div></button>`}
+    ${duel}
+    <div class="tiles">${Object.entries(L.TRAININGS).map(([k, t]) => { const r = trainResult(k); return `<button class="tile tap" data-a="quickTrain" data-v="${k}">
+      <span class="pill">${t.level}</span><div><div class="c">${t.name}</div><div class="lbl">${r.text}</div></div></button>`; }).join('')}</div>
+    <div class="mini3">
+      <div class="card"><div class="c" style="font-size:24px">${gamesWeek}</div><div class="lbl">Spiele diese Woche</div></div>
+      <div class="card"><div class="c" style="font-size:24px">${best ?? '–'}</div><div class="lbl">Höchster Checkout</div></div>
+      <div class="card"><div class="c" style="font-size:24px">${trainWeek}</div><div class="lbl">Trainings diese Woche</div></div>
     </div>
-    <div class="card">${lastHtml}</div>
   </div>`;
 }
 
@@ -243,8 +281,8 @@ function gameView() {
   const legs = (g.settings.legs || 1) > 1;
   const many = lu.length > 2;
   const box = (pl) => { const p = pl.key; return `<div class="${p === cur ? cGrad(pl.color) : 'idle'}">
-      <div class="meta"><span class="nm">${esc(pl.name.toUpperCase())}${p === cur ? ' ▸' : ''}</span><span>${legs ? (many ? '' : 'Legs ') + st.legsWon[p] + (many ? '' : ' · ') : ''}${many ? '' : 'Ø ' + avg(p)}</span></div>
-      <div class="c rest ${p === cur ? '' : cTxt(pl.color)}">${st.rem[p]}</div></div>`; };
+      <div class="meta"><span class="nm">${esc(pl.name.toUpperCase())}${p === cur ? ' ▸' : ''}</span><span>${legs ? (many ? 'L' : 'Legs ') + st.legsWon[p] + (many ? '' : ' · ') : ''}${many ? '' : 'Ø ' + avg(p)}</span></div>
+      <div class="c rest ${p === cur ? '' : cTxt(pl.color)}">${st.rem[p]}</div>${many ? `<div class="avg">Ø ${avg(p)}</div>` : ''}</div>`; };
   return `<div class="view">
     <div class="row"><button class="iconbtn" data-a="menu" aria-label="Spielmenü">${ICON.x}</button>
       <div style="text-align:center"><div class="c h2">${g.settings.start} · ${doubleOut ? 'Double-Out' : 'Single-Out'}</div>${legs ? `<div class="lbl">Leg ${st.leg} · First to ${g.settings.legs}</div>` : ''}</div>
@@ -421,9 +459,9 @@ function statDuel(games) {
   return `<div class="score" style="text-align:center">
       <div class="${grad(me)}"><div style="font-size:12px;font-weight:600">${esc(S.me.name.toUpperCase())} · Ø ${fmt(sMe.avg)}</div><div class="c" style="font-size:40px">${wMe}</div></div>
       <div class="${grad(opp.id)}"><div style="font-size:12px;font-weight:600">${esc(opp.name.toUpperCase())} · Ø ${fmt(sOp.avg)}</div><div class="c" style="font-size:40px">${wOp}</div></div></div>
-    <div class="grid2 grow" style="grid-template-rows:minmax(0,1fr)">
-      <div class="card boardbox" style="padding:6px">${heatSVG(L.heatCounts(thr(me)), col(me))}</div>
-      <div class="card boardbox" style="padding:6px">${heatSVG(L.heatCounts(thr(opp.id)), col(opp.id))}</div></div>
+    <div class="duelheat">
+      <div class="card">${heatSVG(L.heatCounts(thr(me)), col(me))}</div>
+      <div class="card">${heatSVG(L.heatCounts(thr(opp.id)), col(opp.id))}</div></div>
     <div class="lbl" style="text-align:center">Alle Würfe aus euren gemeinsamen Spielen · ${fin.length} Spiele</div>`;
 }
 
@@ -673,6 +711,12 @@ const actions = {
     startGame({ ...g.settings, lineup: lu }, g.players);
   },
   closeGame() { closeGame(); S.tab = 'start'; refreshHome().then(render); render(); },
+  quickTrain(v) {
+    if (S.busy) return;
+    const r = trainResult(v);
+    S.tab = 'train'; S.pickTrain = v;
+    startTrain(v, { ...(r.settings || TRAIN_DEFAULTS[v]) });
+  },
   pickTrain(v) {
     S.tab = 'train'; S.pickTrain = v;
     S.trainOpt = v === 'score20' ? { target: 20, rounds: 10 } : v === 'c121' ? { darts: 12 } : {};
