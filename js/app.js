@@ -56,8 +56,9 @@ async function afterLogin(user) {
 }
 
 async function refreshHome() {
-  const [running, last] = await Promise.all([db.runningGames(S.me.id), db.lastMatch(S.me.id)]);
-  S.running = running; S.last = last[0] || null;
+  // Spielerliste jedes Mal neu laden, damit neu registrierte Spieler sofort auftauchen
+  const [profiles, running, last] = await Promise.all([db.profiles(), db.runningGames(S.me.id), db.lastMatch(S.me.id)]);
+  S.profiles = profiles; S.running = running; S.last = last[0] || null;
 }
 
 function authView() {
@@ -657,6 +658,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !S.me) return;
   try {
     if (S.game) { S.gThrows = await db.throws(S.game.id); S.game = await db.game(S.game.id); checkFinished(); }
+    else await refreshHome();
     render();
   } catch (e) { /* offline */ }
 });
