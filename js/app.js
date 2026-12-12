@@ -154,26 +154,25 @@ function setupView() {
   const s = S.setup;
   if (!s.lineup) s.lineup = [{ key: S.me.id, id: S.me.id, name: S.me.name, color: pc(S.me.id) }];
   const lu = s.lineup;
-  const opts = (key, list) => `<div class="pills">${list.map(([v, n]) => `<button class="pill ${s[key] === v ? 'on' : ''}" data-a="set" data-k="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
+  const seg = (key, label, list) => `<div class="opt"><div class="lbl">${label}</div><div class="seg">${list.map(([v, n]) => `<button class="${s[key] === v ? 'on' : ''}" data-a="set" data-k="${key}" data-v="${v}">${n}</button>`).join('')}</div></div>`;
   const others = S.running.filter((g) => g.mode === 'x01');
   const free = S.profiles.filter((p) => !lu.some((x) => x.key === p.id));
   return `<div class="view">
-    <div class="c h1">Neues Spiel</div>
+    ${lu.length < 5 ? '<div class="c h1">Neues Spiel</div>' : ''}
     ${others.length ? `<button class="card tap" style="text-align:left;border:1.5px solid var(--acc1)" data-a="resume" data-v="${others[0].id}"><div class="c h2">Laufendes Spiel fortsetzen</div><div style="font-size:13px">${esc(names(others[0]))}</div></button>` : ''}
-    <div class="card grow" style="display:flex;flex-direction:column;gap:6px">
-      <div class="row"><span class="lbl">Spieler in Wurfreihenfolge · ${lu.length} von 6</span></div>
+    <div class="card" style="display:flex;flex-direction:column;gap:8px">
+      <div class="lbl">Spieler in Wurfreihenfolge · ${lu.length} von 6</div>
       <div class="plist">${lu.map((p, i) => `<div class="prow">
         <span class="dot ${cGrad(p.color)}"></span><span class="pname">${esc(p.name)}${p.id ? '' : ' <span class="lbl">Gast</span>'}</span>
         ${i > 0 ? `<button class="mini" data-a="pUp" data-v="${i}" aria-label="Nach oben">↑</button>` : '<span class="mini"></span>'}
         ${p.key !== S.me.id ? `<button class="mini" data-a="pDel" data-v="${i}" aria-label="Entfernen">✕</button>` : '<span class="mini"></span>'}</div>`).join('')}</div>
-      ${lu.length < 6 ? `<div class="pills">${free.map((p) => `<button class="pill" data-a="pAdd" data-v="${p.id}">+ ${esc(p.name)}</button>`).join('')}<button class="pill" data-a="guestDlg">+ Gast</button></div>` : ''}
+      ${lu.length < 6 ? `<div class="adds">${free.map((p) => `<button class="add" data-a="pAdd" data-v="${p.id}">+ ${esc(p.name)}</button>`).join('')}<button class="add" data-a="guestDlg">+ Gast</button></div>` : ''}
     </div>
-    <div class="card" style="display:flex;flex-direction:column;gap:8px">
-      <div class="row"><span class="lbl">Punkte</span>${opts('start', [[501, '501'], [301, '301']])}</div>
-      <div class="row"><span class="lbl">Finish</span>${opts('out', [['double', 'Double-Out'], ['single', 'Single-Out']])}</div>
-      <div class="row"><span class="lbl">Legs zum Sieg</span>${opts('legs', [[1, '1'], [2, '2'], [3, '3']])}</div>
-    </div>
-    <button class="btn main" data-a="startGame">Spiel starten</button>
+    <div class="grow"></div>
+    ${seg('start', 'Punkte', [[501, '501'], [301, '301']])}
+    ${seg('out', 'Finish', [['double', 'Double-Out'], ['single', 'Single-Out']])}
+    ${seg('legs', 'Legs zum Sieg', [[1, '1 Leg'], [2, '2 Legs'], [3, '3 Legs']])}
+    <button class="btn main big" data-a="startGame">Spiel starten</button>
   </div>`;
 }
 
@@ -206,9 +205,17 @@ function slots(turn, total = 3) {
   let h = '';
   for (let i = 0; i < total; i++) {
     const t = turn[i];
-    h += t ? `<div class="slot ${t.bust ? 'bust' : ''}">${L.label(t.segment, t.mult)}</div>` : '<div class="slot empty">' + (i + 1) + '.</div>';
+    const c = t && t.player && S.game ? `style="color:${cHex(who(S.game, t.player).color)}"` : '';
+    h += t ? `<div class="slot ${t.bust ? 'bust' : ''}" ${t.bust ? '' : c}>${L.label(t.segment, t.mult)}${t.bust ? ' · Bust' : ''}</div>` : '<div class="slot empty">' + (i + 1) + '.</div>';
   }
   return h;
+}
+
+// Finish-Anzeige: Weg zum Auschecken mit den restlichen Darts der Aufnahme
+function finishBar(co, rem, thrown) {
+  if (co) return `<div class="finish"><span>Finish</span><b>${co.map((d) => L.label(d.s, d.m)).join(' · ')}</b></div>`;
+  if (rem && rem <= 170 && thrown < 3) return `<div class="finish none"><span>Finish</span><b>mit ${3 - thrown} Dart${3 - thrown > 1 ? 's' : ''} nicht möglich</b></div>`;
+  return '<div class="finish empty"></div>';
 }
 
 function gameView() {
@@ -244,9 +251,9 @@ function gameView() {
       <button class="iconbtn" data-a="undo" aria-label="Rückgängig">${ICON.undo}</button></div>
     <div class="score ${many ? 'many' : ''}" style="${lu.length === 1 ? 'grid-template-columns:1fr' : ''}">${lu.map(box).join('')}</div>
     <div class="card play">
+      <div class="turnrow">${slots(shown)}</div>
+      ${finishBar(co, cur ? st.rem[cur] : 0, turn.length)}
       <div class="boardbox">${boardSVG({ dots })}</div>
-      <div class="slots">${slots(shown)}
-        <div class="hint">${co ? 'Weg<b>' + co.map((d) => L.label(d.s, d.m)).join(' ') + '</b>' : cur && st.rem[cur] <= 170 && doubleOut && turn.length < 3 ? 'Kein Finish<b>möglich</b>' : ''}</div></div>
     </div>
     ${keypad()}
   </div>`;
@@ -299,9 +306,9 @@ function trainView() {
     <div class="row"><button class="iconbtn" data-a="endTrain" aria-label="Training beenden">${ICON.x}</button>
       <div class="c h2">${t.name}</div><button class="iconbtn" data-a="undoTrain" aria-label="Rückgängig">${ICON.undo}</button></div>
     ${info}
-    <div class="card play" style="grid-template-columns:minmax(0,1fr) 80px">
+    <div class="card play">
+      <div class="turnrow">${slots(recent)}</div>
       <div class="boardbox">${heat}</div>
-      <div class="slots">${slots(recent)}</div>
     </div>
     ${keypad(target)}
   </div>`;

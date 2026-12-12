@@ -60,9 +60,15 @@ input{-webkit-user-select:text;user-select:text}
 .score .rest{font-size:clamp(38px,7dvh,58px)}
 .score .meta{font-size:12px;font-weight:600;display:flex;justify-content:space-between;gap:6px}
 .score .idle .rest{opacity:.6}
-.play{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:8px;padding:8px}
+.play{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:8px}
+.turnrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;flex:none}
+.finish{flex:none;display:flex;align-items:center;justify-content:center;gap:10px;border-radius:10px;background:var(--acc);color:var(--accInk);padding:6px 10px;min-height:38px}
+.finish span{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;opacity:.85}
+.finish b{font-family:var(--cond);font-size:22px;letter-spacing:.5px}
+.finish.none{background:var(--card2);color:var(--mut)}.finish.none b{font-size:16px;font-family:inherit;font-weight:500}
+.finish.empty{background:none;min-height:0;padding:0;display:none}
 .slots{display:flex;flex-direction:column;gap:6px;justify-content:center}
-.slot{border-radius:10px;background:var(--card2);text-align:center;padding:8px 0;font-weight:600;font-size:15px}
+.slot{border-radius:10px;background:var(--card2);text-align:center;padding:7px 0;font-weight:600;font-size:17px}
 .slot.empty{background:none;border:1.5px dashed var(--line);color:var(--mut)}
 .slot.bust{color:var(--warn)}
 .hint{font-size:11px;color:var(--mut);text-align:center;line-height:1.3}
@@ -114,11 +120,11 @@ input{-webkit-user-select:text;user-select:text}
 .sw:disabled{opacity:.18}
 /* Spielerliste */
 .plist{display:flex;flex-direction:column;gap:2px;flex:1;min-height:0;justify-content:flex-start}
-.prow{display:grid;grid-template-columns:16px minmax(0,1fr) 34px 34px;align-items:center;gap:8px;min-height:36px;border-top:1px solid var(--line)}
+.prow{display:grid;grid-template-columns:22px minmax(0,1fr) 44px 44px;align-items:center;gap:10px;height:clamp(36px,6dvh,58px);border-top:1px solid var(--line);font-size:18px;font-weight:500}
 .prow:first-child{border-top:0}
-.dot{width:16px;height:16px;border-radius:50%}
+.dot{width:22px;height:22px;border-radius:50%}
 .pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mini{width:34px;height:34px;border-radius:10px;background:var(--card2);color:var(--mut)}
+.mini{width:44px;height:clamp(36px,5.2dvh,44px);border-radius:12px;background:var(--card2);color:var(--ink);font-size:17px}
 span.mini{background:none}
 /* bis zu 6 Spieler im Scoreboard */
 .score.many{grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--bg)}
@@ -126,3 +132,15 @@ span.mini{background:none}
 .score.many .rest{font-size:clamp(26px,4.6dvh,40px)}
 .score.many .meta{font-size:11px}
 .meta .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Große Optionen im Spiel-Setup */
+.opt{display:flex;flex-direction:column;gap:4px;flex:none}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;background:var(--card);border-radius:16px;padding:5px;height:clamp(42px,6.4dvh,62px)}
+.seg button{border-radius:12px;font-weight:600;font-size:clamp(16px,2.3dvh,19px);color:var(--mut)}
+.seg .on{background:var(--ink);color:var(--bg)}
+.adds{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px}
+.add{height:clamp(44px,6.4dvh,58px);border-radius:14px;border:2px dashed var(--line);font-weight:600;font-size:17px;color:var(--ink)}
+.btn.big{padding:0;height:clamp(46px,7dvh,64px);font-size:18px;flex:none}
+
+/* Sehr kleine Displays: Beschriftungen über den Umschaltern sparen */
+@media (max-height:700px){.opt .lbl{display:none}.prow{height:34px;font-size:16px}.mini{height:32px}}
