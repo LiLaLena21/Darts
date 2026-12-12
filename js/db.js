@@ -23,7 +23,7 @@ export const db = {
   game: async (id) => must(await sb.from('darts_games').select('*').eq('id', id).single()),
   runningGames: async (me) => must(await sb.from('darts_games').select('*')
     .eq('status', 'running').contains('players', [me]).order('created_at', { ascending: false }).limit(10)),
-  lastMatch: async (me) => must(await sb.from('darts_games').select('*')
+  lastMatch: async (me) => must(await sb.from('darts_games').select('*,darts_throws(player_id,guest,seq,segment,mult,score)')
     .eq('mode', 'x01').eq('status', 'finished').contains('players', [me])
     .order('finished_at', { ascending: false }).limit(1)),
 
@@ -33,7 +33,7 @@ export const db = {
 
   // Alle Spiele, an denen ich beteiligt bin, samt Würfen (für die Statistik)
   async history(me, sinceIso) {
-    let q = sb.from('darts_games').select('id,mode,settings,players,status,winner,created_at,finished_at,darts_throws(player_id,seq,segment,mult,score)')
+    let q = sb.from('darts_games').select('id,mode,settings,players,status,winner,created_at,finished_at,darts_throws(player_id,guest,seq,segment,mult,score)')
       .contains('players', [me]).neq('status', 'aborted').order('created_at');
     if (sinceIso) q = q.gte('created_at', sinceIso);
     const rows = must(await q.limit(1000));

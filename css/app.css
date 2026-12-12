@@ -100,3 +100,29 @@ input{-webkit-user-select:text;user-select:text}
 /* Spielerfarben gewinnen gegen Karten-Hintergründe */
 .gt,.card.gt,.score>.gt,.btn.gt{background:var(--gt);color:#04201c}
 .gp,.card.gp,.score>.gp,.btn.gp{background:var(--gp);color:#fff}
+
+/* Farbpalette */
+.k-teal{--c1:#1de9c8;--c2:#0b9fd6;--ci:#04201c}.k-pink{--c1:#ff4fa0;--c2:#b02fe0;--ci:#fff}
+.k-yellow{--c1:#ffd84a;--c2:#f5a300;--ci:#2a1d00}.k-violet{--c1:#b49bff;--c2:#6d3ae0;--ci:#fff}
+.k-orange{--c1:#ff9a4d;--c2:#e8461e;--ci:#2a0e00}.k-green{--c1:#8ff06a;--c2:#1f9d55;--ci:#06240f}
+.k-blue{--c1:#6ab4ff;--c2:#2f5bea;--ci:#fff}.k-red{--c1:#ff6b6b;--c2:#c81e3c;--ci:#fff}
+.grad,.card.grad,.score>.grad,.btn.grad{background:linear-gradient(135deg,var(--c1),var(--c2));color:var(--ci)}
+.txt{color:var(--c1)}
+.colors{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+.sw{aspect-ratio:1;border-radius:50%;border:3px solid transparent}
+.sw.on{border-color:var(--ink)}
+.sw:disabled{opacity:.18}
+/* Spielerliste */
+.plist{display:flex;flex-direction:column;gap:2px;flex:1;min-height:0;justify-content:flex-start}
+.prow{display:grid;grid-template-columns:16px minmax(0,1fr) 34px 34px;align-items:center;gap:8px;min-height:36px;border-top:1px solid var(--line)}
+.prow:first-child{border-top:0}
+.dot{width:16px;height:16px;border-radius:50%}
+.pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini{width:34px;height:34px;border-radius:10px;background:var(--card2);color:var(--mut)}
+span.mini{background:none}
+/* bis zu 6 Spieler im Scoreboard */
+.score.many{grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--bg)}
+.score.many>div{padding:6px 8px}
+.score.many .rest{font-size:clamp(26px,4.6dvh,40px)}
+.score.many .meta{font-size:11px}
+.meta .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

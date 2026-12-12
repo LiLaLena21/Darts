@@ -192,6 +192,10 @@ export function replayTraining(mode, throws, settings = {}) {
 
 /* ---------- Statistik ---------- */
 
+// Reihenfolge der Spieler eines Spiels: Profil-IDs und Gäste ("g1", "g2" ...)
+export const lineupKeys = (g) => (g.settings && g.settings.lineup ? g.settings.lineup.map((p) => p.key) : g.players);
+export const throwKey = (t) => t.player_id || t.guest;
+
 // Kalenderwoche (ISO) als Schlüssel "2026-W50"
 export function weekKey(d) {
   const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -208,8 +212,9 @@ export function x01Stats(games, me) {
   let coAtt = 0, coHit = 0, best = 0, played = 0, won = 0;
   const weeks = {};
   for (const g of games) {
-    if (g.mode !== 'x01' || !g.players.includes(me)) continue;
-    const st = replayX01(g.throws, g.players, g.settings);
+    const keys = lineupKeys(g);
+    if (g.mode !== 'x01' || !keys.includes(me)) continue;
+    const st = replayX01(g.throws, keys, g.settings);
     const doubleOut = (g.settings.out || 'double') === 'double';
     if (st.finished) { played++; if (st.winner === me) won++; }
     const wk = weekKey(new Date(g.created_at));

@@ -21,15 +21,29 @@ const ICON = {
 const S = {
   user: null, me: null, profiles: [], tab: 'start', statTab: 'overview', range: '30',
   heatTarget: '20', trend: 'avg', mod: 1, game: null, gThrows: [], train: null, tThrows: [],
-  pickTrain: null, setup: { opp: null, start: 501, out: 'double', legs: 1 }, hist: null,
+  pickTrain: null, setup: { lineup: null, start: 501, out: 'double', legs: 1 }, hist: null,
   running: [], last: null, dlg: null, busy: false, authMode: 'in', authErr: '', unwatch: null,
 };
 
+// Farbpalette: Name -> [hell, dunkel, Schrift auf Verlauf]
+const COLORS = {
+  teal: ['#1de9c8', '#0b9fd6', '#04201c', 'Türkis'], pink: ['#ff4fa0', '#b02fe0', '#ffffff', 'Pink'],
+  yellow: ['#ffd84a', '#f5a300', '#2a1d00', 'Gelb'], violet: ['#b49bff', '#6d3ae0', '#ffffff', 'Violett'],
+  orange: ['#ff9a4d', '#e8461e', '#2a0e00', 'Orange'], green: ['#8ff06a', '#1f9d55', '#06240f', 'Grün'],
+  blue: ['#6ab4ff', '#2f5bea', '#ffffff', 'Blau'], red: ['#ff6b6b', '#c81e3c', '#ffffff', 'Rot'],
+};
 // Farbe hängt am Profil, damit jeder auf allen Geräten dieselbe Farbe hat
-const isPink = (pid) => S.profiles.find((p) => p.id === pid)?.color === 'pink';
-const col = (pid) => (isPink(pid) ? 'var(--p1)' : 'var(--t1)');
-const cls = (pid) => (isPink(pid) ? 'p' : 't');
-const grad = (pid) => (isPink(pid) ? 'gp' : 'gt');
+const pc = (pid) => S.profiles.find((p) => p.id === pid)?.color || 'teal';
+const cHex = (c) => (COLORS[c] || COLORS.teal)[0];
+const cGrad = (c) => `grad k-${c in COLORS ? c : 'teal'}`;
+const cTxt = (c) => `txt k-${c in COLORS ? c : 'teal'}`;
+const col = (pid) => cHex(pc(pid));
+const cls = (pid) => cTxt(pc(pid));
+const grad = (pid) => cGrad(pc(pid));
+// Spieler eines Spiels inkl. Gäste: [{ key, id?, name, color }]
+const lineup = (g) => g.settings?.lineup || g.players.map((id) => ({ key: id, id, name: nameOf(id), color: pc(id) }));
+const who = (g, key) => lineup(g).find((p) => p.key === key) || { key, name: '?', color: 'teal' };
+const names = (g) => lineup(g).map((p) => p.name).join(', ');
 const nameOf = (pid) => S.profiles.find((p) => p.id === pid)?.name || '?';
 const opponent = () => S.profiles.find((p) => p.id !== S.me?.id) || null;
 
@@ -68,7 +82,7 @@ function authView() {
       <div class="lbl">Dieser Vorname wird in der App angezeigt.</div>
       <div class="field"><input id="nm" maxlength="30" placeholder="Lena" autocomplete="given-name"></div>
       <div class="lbl">Deine Farbe</div>
-      <div class="grid2"><button class="btn ${S.pickColor !== 'pink' ? 'gt' : ''}" data-a="pickColor" data-v="teal">Türkis</button><button class="btn ${S.pickColor === 'pink' ? 'gp' : ''}" data-a="pickColor" data-v="pink">Pink</button></div>
+      <div class="colors">${Object.entries(COLORS).map(([k, c]) => `<button class="sw ${cGrad(k)} ${(S.pickColor || 'teal') === k ? 'on' : ''}" data-a="pickColor" data-v="${k}" aria-label="${c[3]}"></button>`).join('')}</div>
       <div class="err">${esc(S.authErr)}</div>
       <button class="btn main" data-a="saveName">Weiter</button></div>`;
   }
@@ -86,7 +100,10 @@ function authView() {
 /* ---------------- Render ---------------- */
 
 function render() {
-  document.documentElement.dataset.c = S.me && isPink(S.me.id) ? 'pink' : '';
+  if (S.me) {
+    const c = COLORS[pc(S.me.id)] || COLORS.teal, r = document.documentElement.style;
+    r.setProperty('--acc1', c[0]); r.setProperty('--acc', `linear-gradient(135deg,${c[0]},${c[1]})`); r.setProperty('--accInk', c[2]);
+  }
   if (!S.user || !S.me) { $app.innerHTML = authView(); return; }
   let v = '';
   if (S.tab === 'start') v = startView();
@@ -110,17 +127,19 @@ function startView() {
   const last = S.last;
   let lastHtml = '<div class="empty">Noch kein Match gespielt.</div>';
   if (last) {
-    const [a, b] = last.players;
+    const lu = lineup(last);
+    const st = L.replayX01((last.darts_throws || []).sort((a, b) => a.seq - b.seq), lu.map((p) => p.key), last.settings);
+    const win = who(last, st.winner || last.winner);
     lastHtml = `<div class="lbl">Letztes Match · ${new Date(last.finished_at || last.created_at).toLocaleDateString('de-DE')}</div>
-      <div class="row" style="margin-top:4px"><span class="c ${cls(a)}" style="font-size:22px">${esc(nameOf(a))}${last.winner === a ? ' ✓' : ''}</span>
-      ${b ? `<span class="c ${cls(b)}" style="font-size:22px">${last.winner === b ? '✓ ' : ''}${esc(nameOf(b))}</span>` : ''}</div>`;
+      <div class="row" style="margin-top:4px"><span class="c ${cTxt(win.color)}" style="font-size:22px">${esc(win.name)} gewinnt</span>
+      <span class="lbl" style="text-align:right">${esc(lu.filter((p) => p.key !== win.key).map((p) => p.name).join(', '))}</span></div>`;
   }
   return `<div class="view">
     <div class="row"><div><div class="lbl">Hallo</div><div class="c h1">${esc(S.me.name)}</div></div>
       <button class="iconbtn" data-a="logout" aria-label="Abmelden">${ICON.out}</button></div>
-    ${run ? `<button class="card tap" style="text-align:left;border:1.5px solid var(--acc1)" data-a="resume" data-v="${run.id}"><div class="c h2">Laufendes Spiel</div><div style="font-size:13px">${esc(run.players.map(nameOf).join(' gegen '))} · Weiterspielen</div></button>` : ''}
+    ${run ? `<button class="card tap" style="text-align:left;border:1.5px solid var(--acc1)" data-a="resume" data-v="${run.id}"><div class="c h2">Laufendes Spiel</div><div style="font-size:13px">${esc(names(run))} · Weiterspielen</div></button>` : ''}
     <button class="card tap ${grad(S.me.id)}" style="text-align:left" data-a="tab" data-v="play"><div class="c" style="font-size:26px">501 starten</div>
-      <div style="font-size:13px">${opp ? 'Gegen ' + esc(opp.name) + ' oder allein' : 'Allein oder gegen einen zweiten Spieler'}</div></button>
+      <div style="font-size:13px">${opp ? 'Mit ' + esc(opp.name) + ', Gästen oder allein' : 'Allein oder mit Gästen'}</div></button>
     <div class="card grow" style="display:flex;flex-direction:column;justify-content:center">
       <div class="c h2" style="margin-bottom:4px">Training</div>
       <div class="list">${Object.entries(L.TRAININGS).map(([k, t]) => `<button data-a="pickTrain" data-v="${k}"><span>${t.name}</span><span class="pill">${t.level}</span></button>`).join('')}</div>
@@ -132,23 +151,43 @@ function startView() {
 /* ---------------- Spiel-Setup ---------------- */
 
 function setupView() {
-  const opp = opponent();
   const s = S.setup;
+  if (!s.lineup) s.lineup = [{ key: S.me.id, id: S.me.id, name: S.me.name, color: pc(S.me.id) }];
+  const lu = s.lineup;
   const opts = (key, list) => `<div class="pills">${list.map(([v, n]) => `<button class="pill ${s[key] === v ? 'on' : ''}" data-a="set" data-k="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
   const others = S.running.filter((g) => g.mode === 'x01');
+  const free = S.profiles.filter((p) => !lu.some((x) => x.key === p.id));
   return `<div class="view">
     <div class="c h1">Neues Spiel</div>
-    ${others.length ? `<button class="card tap" style="text-align:left;border:1.5px solid var(--acc1)" data-a="resume" data-v="${others[0].id}"><div class="c h2">Laufendes Spiel fortsetzen</div><div style="font-size:13px">${esc(others[0].players.map(nameOf).join(' gegen '))}</div></button>` : ''}
-    <div class="card"><div class="lbl" style="margin-bottom:6px">Gegner</div>
-      ${opts('opp', [[null, 'Allein'], ...(opp ? [[opp.id, opp.name]] : [])])}
-      ${opp ? '' : '<div class="lbl" style="margin-top:6px">Sobald sich ein zweiter Spieler registriert, erscheint er hier.</div>'}</div>
-    <div class="card"><div class="lbl" style="margin-bottom:6px">Punkte</div>${opts('start', [[501, '501'], [301, '301']])}</div>
-    <div class="card"><div class="lbl" style="margin-bottom:6px">Finish</div>${opts('out', [['double', 'Double-Out'], ['single', 'Single-Out']])}</div>
-    <div class="card"><div class="lbl" style="margin-bottom:6px">Legs (wer zuerst gewinnt)</div>${opts('legs', [[1, '1'], [2, '2'], [3, '3']])}</div>
-    <div class="grow"></div>
-    ${s.opp ? `<div class="lbl" style="text-align:center">${esc(S.me.name)} beginnt. ${esc(nameOf(s.opp))} kann das Spiel auf dem eigenen Handy unter Start öffnen.</div>` : ''}
+    ${others.length ? `<button class="card tap" style="text-align:left;border:1.5px solid var(--acc1)" data-a="resume" data-v="${others[0].id}"><div class="c h2">Laufendes Spiel fortsetzen</div><div style="font-size:13px">${esc(names(others[0]))}</div></button>` : ''}
+    <div class="card grow" style="display:flex;flex-direction:column;gap:6px">
+      <div class="row"><span class="lbl">Spieler in Wurfreihenfolge · ${lu.length} von 6</span></div>
+      <div class="plist">${lu.map((p, i) => `<div class="prow">
+        <span class="dot ${cGrad(p.color)}"></span><span class="pname">${esc(p.name)}${p.id ? '' : ' <span class="lbl">Gast</span>'}</span>
+        ${i > 0 ? `<button class="mini" data-a="pUp" data-v="${i}" aria-label="Nach oben">↑</button>` : '<span class="mini"></span>'}
+        ${p.key !== S.me.id ? `<button class="mini" data-a="pDel" data-v="${i}" aria-label="Entfernen">✕</button>` : '<span class="mini"></span>'}</div>`).join('')}</div>
+      ${lu.length < 6 ? `<div class="pills">${free.map((p) => `<button class="pill" data-a="pAdd" data-v="${p.id}">+ ${esc(p.name)}</button>`).join('')}<button class="pill" data-a="guestDlg">+ Gast</button></div>` : ''}
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:8px">
+      <div class="row"><span class="lbl">Punkte</span>${opts('start', [[501, '501'], [301, '301']])}</div>
+      <div class="row"><span class="lbl">Finish</span>${opts('out', [['double', 'Double-Out'], ['single', 'Single-Out']])}</div>
+      <div class="row"><span class="lbl">Legs zum Sieg</span>${opts('legs', [[1, '1'], [2, '2'], [3, '3']])}</div>
+    </div>
     <button class="btn main" data-a="startGame">Spiel starten</button>
   </div>`;
+}
+
+function guestDialog() {
+  const used = new Set(S.setup.lineup.map((p) => p.color));
+  const pick = S.guestColor && !used.has(S.guestColor) ? S.guestColor : Object.keys(COLORS).find((c) => !used.has(c));
+  S.guestColor = pick;
+  return `<div class="c h2">Gast hinzufügen</div>
+    <div class="field"><input id="gname" maxlength="20" placeholder="Maresa" autocomplete="off"></div>
+    <div class="lbl">Farbe</div>
+    <div class="colors">${Object.entries(COLORS).map(([k, c]) => `<button class="sw ${cGrad(k)} ${k === pick ? 'on' : ''}" ${used.has(k) ? 'disabled' : ''} data-a="guestColor" data-v="${k}" aria-label="${c[3]}"></button>`).join('')}</div>
+    <div class="err" id="gerr"></div>
+    <button class="btn main" data-a="guestAdd">Hinzufügen</button>
+    <button class="btn ghost" data-a="dlgClose">Abbrechen</button>`;
 }
 
 /* ---------------- Spiel ---------------- */
@@ -174,7 +213,8 @@ function slots(turn, total = 3) {
 
 function gameView() {
   const g = S.game;
-  const st = L.replayX01(S.gThrows, g.players, g.settings);
+  const lu = lineup(g);
+  const st = L.replayX01(S.gThrows, lu.map((p) => p.key), g.settings);
   const doubleOut = (g.settings.out || 'double') === 'double';
   const cur = st.current;
   const turn = st.turn;
@@ -183,7 +223,7 @@ function gameView() {
     const last = st.log[st.log.length - 1];
     return last ? st.log.filter((e) => e.turnIdx === last.turnIdx) : [];
   })();
-  const dots = shown.map((e) => ({ ...e, color: col(e.player), seed: e.seq || 1 }));
+  const dots = shown.map((e) => ({ ...e, color: cHex(who(g, e.player).color), seed: e.seq || 1 }));
   const co = cur ? L.checkout(st.rem[cur], 3 - turn.length, doubleOut) : null;
   const avg = (p) => {
     const mine = st.log.filter((e) => e.player === p);
@@ -194,14 +234,15 @@ function gameView() {
     return fmt((pts / d) * 3);
   };
   const legs = (g.settings.legs || 1) > 1;
-  const box = (p) => `<div class="${p === cur ? grad(p) : 'idle'}">
-      <div class="meta"><span>${esc(nameOf(p).toUpperCase())}${p === cur ? ' ▸' : ''}</span><span>${legs ? 'Legs ' + st.legsWon[p] + ' · ' : ''}Ø ${avg(p)}</span></div>
-      <div class="c rest ${p === cur ? '' : cls(p)}">${st.rem[p]}</div></div>`;
+  const many = lu.length > 2;
+  const box = (pl) => { const p = pl.key; return `<div class="${p === cur ? cGrad(pl.color) : 'idle'}">
+      <div class="meta"><span class="nm">${esc(pl.name.toUpperCase())}${p === cur ? ' ▸' : ''}</span><span>${legs ? (many ? '' : 'Legs ') + st.legsWon[p] + (many ? '' : ' · ') : ''}${many ? '' : 'Ø ' + avg(p)}</span></div>
+      <div class="c rest ${p === cur ? '' : cTxt(pl.color)}">${st.rem[p]}</div></div>`; };
   return `<div class="view">
     <div class="row"><button class="iconbtn" data-a="menu" aria-label="Spielmenü">${ICON.x}</button>
       <div style="text-align:center"><div class="c h2">${g.settings.start} · ${doubleOut ? 'Double-Out' : 'Single-Out'}</div>${legs ? `<div class="lbl">Leg ${st.leg} · First to ${g.settings.legs}</div>` : ''}</div>
       <button class="iconbtn" data-a="undo" aria-label="Rückgängig">${ICON.undo}</button></div>
-    <div class="score" style="${g.players.length === 1 ? 'grid-template-columns:1fr' : ''}">${g.players.map(box).join('')}</div>
+    <div class="score ${many ? 'many' : ''}" style="${lu.length === 1 ? 'grid-template-columns:1fr' : ''}">${lu.map(box).join('')}</div>
     <div class="card play">
       <div class="boardbox">${boardSVG({ dots })}</div>
       <div class="slots">${slots(shown)}
@@ -365,7 +406,7 @@ function statDuel(games) {
   const opp = opponent();
   if (!opp) return '<div class="empty">Sobald ein zweiter Spieler registriert ist, siehst du hier euer Duell.</div>';
   const me = S.me.id;
-  const shared = games.filter((g) => g.mode === 'x01' && g.players.length === 2 && g.players.includes(opp.id));
+  const shared = games.filter((g) => { const k = L.lineupKeys(g); return g.mode === 'x01' && k.length === 2 && k.includes(me) && k.includes(opp.id); });
   const fin = shared.filter((g) => g.status === 'finished');
   const wMe = fin.filter((g) => g.winner === me).length, wOp = fin.filter((g) => g.winner === opp.id).length;
   const thr = (pid) => shared.flatMap((g) => g.throws.filter((t) => t.player_id === pid));
@@ -388,10 +429,12 @@ function dialogView() {
 
 function resultDialog() {
   const g = S.game;
-  const st = L.replayX01(S.gThrows, g.players, g.settings);
+  const lu = lineup(g);
+  const st = L.replayX01(S.gThrows, lu.map((p) => p.key), g.settings);
   const s = (p) => L.x01Stats([{ ...g, created_at: g.created_at, throws: S.gThrows }], p);
-  return `<div class="c h1 ${cls(st.winner)}">${esc(nameOf(st.winner))} gewinnt</div>
-    ${g.players.map((p) => { const x = s(p); return `<div class="row"><span>${esc(nameOf(p))}</span><span class="mut">Ø ${fmt(x.avg)} · ${x.darts} Darts</span></div>`; }).join('')}
+  const w = who(g, st.winner);
+  return `<div class="c h1 ${cTxt(w.color)}">${esc(w.name)} gewinnt</div>
+    ${lu.map((p) => { const x = s(p.key); return `<div class="row"><span>${esc(p.name)}</span><span class="mut">Ø ${fmt(x.avg)} · ${x.darts} Darts</span></div>`; }).join('')}
     <button class="btn main" data-a="rematch">Revanche</button>
     <button class="btn ghost" data-a="closeGame">Fertig</button>`;
 }
@@ -424,12 +467,14 @@ function closeGame() {
 
 function checkFinished() {
   const g = S.game;
-  const st = L.replayX01(S.gThrows, g.players, g.settings);
+  const st = L.replayX01(S.gThrows, L.lineupKeys(g), g.settings);
   if (st.finished && !S.dlg) {
     S.dlg = { html: resultDialog() };
     if (g.status !== 'finished') {
       g.status = 'finished';
-      db.updateGame(g.id, { status: 'finished', winner: st.winner, finished_at: new Date().toISOString() }).catch(() => {});
+      // winner verweist auf Profile, Gäste bleiben deshalb leer; der Sieger ergibt sich aus den Würfen
+      const reg = g.players.includes(st.winner) ? st.winner : null;
+      db.updateGame(g.id, { status: 'finished', winner: reg, finished_at: new Date().toISOString() }).catch(() => {});
       S.hist = null;
     }
   }
@@ -446,11 +491,13 @@ function addDart(list, game, segment) {
 
 async function throwX01(segment) {
   const g = S.game;
-  const st = L.replayX01(S.gThrows, g.players, g.settings);
+  const st = L.replayX01(S.gThrows, L.lineupKeys(g), g.settings);
   if (st.finished) return;
   const t = addDart(S.gThrows, g, segment);
   if (!t) return;
-  t.player_id = st.current;
+  const isReg = g.players.includes(st.current);
+  t.player_id = isReg ? st.current : null;
+  t.guest = isReg ? null : st.current;
   t.turn = st.turnIdx;
   t.dart = st.dart + 1;
   t.bust = false;
@@ -559,7 +606,7 @@ const actions = {
     catch (e) { S.authErr = 'Speichern fehlgeschlagen.'; }
     render();
   },
-  async logout() { closeGame(); S.train = null; await db.signOut(); },
+  async logout() { closeGame(); S.train = null; S.setup.lineup = null; await db.signOut(); },
   async tab(v) {
     S.tab = v;
     if (v === 'stats' && !S.hist) loadHist();
@@ -568,13 +615,31 @@ const actions = {
   },
   set(v, el) {
     const k = el.dataset.k;
-    S.setup[k] = k === 'opp' ? (v === 'null' ? null : v) : k === 'out' ? v : Number(v);
+    S.setup[k] = k === 'out' ? v : Number(v);
     render();
   },
   startGame() {
     if (S.busy) return;
     const s = S.setup;
-    startGame({ start: s.start, out: s.out, legs: s.legs }, s.opp ? [S.me.id, s.opp] : [S.me.id]);
+    const lu = s.lineup.map((p) => ({ ...p }));
+    startGame({ start: s.start, out: s.out, legs: s.legs, lineup: lu }, lu.filter((p) => p.id).map((p) => p.id));
+  },
+  pAdd(v) {
+    const p = S.profiles.find((x) => x.id === v);
+    if (p && S.setup.lineup.length < 6) S.setup.lineup.push({ key: p.id, id: p.id, name: p.name, color: p.color || 'teal' });
+    render();
+  },
+  pDel(v) { S.setup.lineup.splice(Number(v), 1); render(); },
+  pUp(v) { const i = Number(v), l = S.setup.lineup; [l[i - 1], l[i]] = [l[i], l[i - 1]]; render(); },
+  guestDlg() { S.dlg = { html: guestDialog() }; render(); setTimeout(() => document.getElementById('gname')?.focus(), 50); },
+  guestColor(v) { const n = document.getElementById('gname')?.value || ''; S.guestColor = v; S.dlg = { html: guestDialog() }; render(); const el = document.getElementById('gname'); if (el) el.value = n; },
+  guestAdd() {
+    const n = document.getElementById('gname').value.trim();
+    if (!n) { document.getElementById('gerr').textContent = 'Bitte einen Namen eingeben.'; return; }
+    const l = S.setup.lineup;
+    let i = 1; while (l.some((p) => p.key === 'g' + i)) i++;
+    l.push({ key: 'g' + i, name: n.slice(0, 20), color: S.guestColor });
+    S.dlg = null; render();
   },
   async resume(v) { S.tab = 'play'; await loadGame(v); checkFinished(); render(); },
   mod(v) { S.mod = S.mod === Number(v) ? 1 : Number(v); render(); },
@@ -596,7 +661,9 @@ const actions = {
   },
   rematch() {
     const g = S.game; closeGame();
-    startGame(g.settings, [...g.players].reverse());
+    // Revanche: Reihenfolge einmal weiterschieben, damit der Nächste beginnt
+    const lu = [...lineup(g)]; lu.push(lu.shift());
+    startGame({ ...g.settings, lineup: lu }, g.players);
   },
   closeGame() { closeGame(); S.tab = 'start'; refreshHome().then(render); render(); },
   pickTrain(v) {
