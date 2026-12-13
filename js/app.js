@@ -281,26 +281,51 @@ function profileView() {
 
 function setupView() {
   const s = S.setup;
-  if (!s.lineup) s.lineup = [{ key: S.me.id, id: S.me.id, name: S.me.name, color: pc(S.me.id) }];
+  const me = S.me.id;
+  if (!s.lineup) s.lineup = [{ key: me, id: me, name: S.me.name, color: pc(me) }];
   const lu = s.lineup;
-  const seg = (key, label, list) => `<div class="opt"><div class="lbl">${label}</div><div class="seg">${list.map(([v, n]) => `<button class="${s[key] === v ? 'on' : ''}" data-a="set" data-k="${key}" data-v="${v}">${n}</button>`).join('')}</div></div>`;
-  const others = S.running.filter((g) => g.mode === 'x01');
+  const opp = opponent();
+  const run = S.running.find((g) => g.mode === 'x01');
+  const seg = (key, list) => `<div class="seg">${list.map(([v, n]) => `<button class="${s[key] === v ? 'on' : ''}" data-a="set" data-k="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
+  const avgOf = (pid) => L.x01Stats(S.hist || [], pid).avg;
+  // Schnellstart: letztes Spiel mit nächstem Starter wiederholen
+  let quick = '';
+  if (run) {
+    quick = `<button class="quick tap" data-a="resume" data-v="${run.id}"><div><div class="lbl">Laufendes Spiel</div><div class="c" style="font-size:20px">Weiterspielen</div><div class="lbl">${esc(names(run))}</div></div><span class="c ${cls(me)}" style="font-size:34px">▶</span></button>`;
+  } else if (S.last) {
+    const ll = lineup(S.last); const next = [...ll]; next.push(next.shift());
+    const others = ll.filter((p) => p.key !== me).map((p) => p.name);
+    const st = S.last.settings;
+    quick = `<button class="quick tap" data-a="quickRematch"><div><div class="lbl">Schnellstart</div><div class="c" style="font-size:20px">${others.length ? 'Revanche ' + (others.length === 1 ? 'gegen ' : 'mit ') + esc(others.join(', ')) : 'Nochmal allein'}</div>
+      <div class="lbl">${st.start} · ${(st.out || 'double') === 'double' ? 'Double-Out' : 'Single-Out'}${(st.legs || 1) > 1 ? ' · ' + st.legs + ' Legs' : ''} · ${esc(next[0].name)} beginnt</div></div><span class="c ${cls(me)}" style="font-size:34px">▶</span></button>`;
+  }
+  const many = lu.length >= 4;
+  const cards = lu.map((p, i) => {
+    const a = p.id ? avgOf(p.id) : null;
+    const set = p.id ? setName(activeSet(p.id)) : null;
+    return `<button class="pc ${cGrad(p.color)} tap" data-a="pMenu" data-v="${i}"><span class="num">${i + 1}.</span><span class="av">${esc(p.name.slice(0, 1).toUpperCase())}</span>
+      <span><span class="c">${esc(p.name)}</span><span class="s">${p.id ? (a != null ? 'Ø ' + fmt(a) : 'noch kein Ø') + (set && !many ? ' · ' + esc(set) : '') : 'Gast'}</span></span></button>`;
+  }).join('');
   const free = S.profiles.filter((p) => !lu.some((x) => x.key === p.id));
+  const adds = lu.length < 6 ? free.map((p) => `<button class="addc" data-a="pAdd" data-v="${p.id}">+ ${esc(p.name)}</button>`).join('') + '<button class="addc" data-a="guestDlg">+ Gast</button>' : '';
+  // Duell-Vorschau nur bei genau euch beiden
+  let duel = '';
+  if (opp && lu.length === 2 && lu.some((p) => p.key === opp.id)) {
+    const fin = (S.hist || []).filter((g) => { const k = L.lineupKeys(g); return g.mode === 'x01' && g.status === 'finished' && k.length === 2 && k.includes(opp.id) && k.includes(me); })
+      .map((g) => L.replayX01(g.throws, L.lineupKeys(g), g.settings).winner);
+    const a = fin.filter((w) => w === me).length, b = fin.filter((w) => w === opp.id).length, last = fin[fin.length - 1];
+    duel = `<div class="card"><div class="vs"><span class="c ${cls(me)}" style="font-size:26px">${a}</span><div style="text-align:center"><div class="lbl">Euer Duell</div><div style="font-size:13px">${last ? esc(nameOf(last)) + ' hat zuletzt gewonnen' : 'Euer erstes Spiel'}</div></div><span class="c ${cls(opp.id)}" style="font-size:26px;text-align:right">${b}</span></div>
+      <div class="duelbar">${a + b ? `<i class="${grad(me)}" style="width:${(a / (a + b)) * 100}%"></i><i class="${grad(opp.id)}" style="width:${(b / (a + b)) * 100}%"></i>` : ''}</div></div>`;
+  }
   return `<div class="view v-setup">
-    ${lu.length < 5 ? '<div class="c h1">Neues Spiel</div>' : ''}
-    ${others.length ? `<button class="card tap" style="text-align:left;border:1.5px solid var(--acc1)" data-a="resume" data-v="${others[0].id}"><div class="c h2">Laufendes Spiel fortsetzen</div><div style="font-size:13px">${esc(names(others[0]))}</div></button>` : ''}
-    <div class="card" style="display:flex;flex-direction:column;gap:8px">
-      <div class="lbl">Spieler in Wurfreihenfolge · ${lu.length} von 6</div>
-      <div class="plist">${lu.map((p, i) => `<div class="prow">
-        <span class="dot ${cGrad(p.color)}"></span><span class="pname">${esc(p.name)}${p.id ? (setName(activeSet(p.id)) ? ` <span class="lbl">${esc(setName(activeSet(p.id)))}</span>` : '') : ' <span class="lbl">Gast</span>'}</span>
-        ${i > 0 ? `<button class="mini" data-a="pUp" data-v="${i}" aria-label="Nach oben">↑</button>` : '<span class="mini"></span>'}
-        ${p.key !== S.me.id ? `<button class="mini" data-a="pDel" data-v="${i}" aria-label="Entfernen">✕</button>` : '<span class="mini"></span>'}</div>`).join('')}</div>
-      ${lu.length < 6 ? `<div class="adds">${free.map((p) => `<button class="add" data-a="pAdd" data-v="${p.id}">+ ${esc(p.name)}</button>`).join('')}<button class="add" data-a="guestDlg">+ Gast</button></div>` : ''}
-    </div>
+    <div class="row"><div class="c h1">Spielen</div><span class="pill">${lu.length} von 6 Spielern</span></div>
+    ${quick}
+    <div class="pcards ${many ? 'many' : ''}">${cards}${adds}</div>
+    ${duel}
     <div class="grow"></div>
-    ${seg('start', 'Punkte', [[501, '501'], [301, '301']])}
-    ${seg('out', 'Finish', [['double', 'Double-Out'], ['single', 'Single-Out']])}
-    ${seg('legs', 'Legs zum Sieg', [[1, '1 Leg'], [2, '2 Legs'], [3, '3 Legs']])}
+    <div class="modes">${[[501, 'Klassisch'], [301, 'Kurz']].map(([v, n]) => `<button class="mode ${s.start === v ? 'on' : ''}" data-a="set" data-k="start" data-v="${v}"><span class="c">${v}</span><span class="lbl">${n}</span></button>`).join('')}</div>
+    ${seg('out', [['double', 'Double-Out'], ['single', 'Single-Out']])}
+    ${seg('legs', [[1, '1 Leg'], [2, '2 Legs'], [3, '3 Legs']])}
     <button class="btn main big" data-a="startGame">Spiel starten</button>
   </div>`;
 }
@@ -893,8 +918,22 @@ const actions = {
     if (p && S.setup.lineup.length < 6) S.setup.lineup.push({ key: p.id, id: p.id, name: p.name, color: p.color || 'teal' });
     render();
   },
-  pDel(v) { S.setup.lineup.splice(Number(v), 1); render(); },
-  pUp(v) { const i = Number(v), l = S.setup.lineup; [l[i - 1], l[i]] = [l[i], l[i - 1]]; render(); },
+  pMenu(v) {
+    const i = Number(v), p = S.setup.lineup[i];
+    S.dlg = { html: `<div class="row"><span class="dot ${cGrad(p.color)}"></span><div class="c h2" style="flex:1">${esc(p.name)}</div><span class="lbl">Platz ${i + 1}</span></div>
+      ${i > 0 ? `<button class="btn" data-a="pUp" data-v="${i}">Einen Platz nach vorne</button><button class="btn" data-a="pFirst" data-v="${i}">Fängt an</button>` : '<div class="lbl">Fängt an.</div>'}
+      ${p.key !== S.me.id ? `<button class="btn ghost" style="color:var(--warn)" data-a="pDel" data-v="${i}">Aus dem Spiel nehmen</button>` : ''}
+      <button class="btn ghost" data-a="dlgClose">Fertig</button>` };
+    render();
+  },
+  pFirst(v) { const l = S.setup.lineup; const [p] = l.splice(Number(v), 1); l.unshift(p); S.dlg = null; render(); },
+  quickRematch() {
+    if (S.busy || !S.last) return;
+    const lu = [...lineup(S.last)]; lu.push(lu.shift());
+    startGame({ ...S.last.settings, lineup: lu }, S.last.players);
+  },
+  pDel(v) { S.setup.lineup.splice(Number(v), 1); S.dlg = null; render(); },
+  pUp(v) { const i = Number(v), l = S.setup.lineup; [l[i - 1], l[i]] = [l[i], l[i - 1]]; S.dlg = null; render(); },
   guestDlg() { S.dlg = { html: guestDialog() }; render(); setTimeout(() => document.getElementById('gname')?.focus(), 50); },
   guestColor(v) { const n = document.getElementById('gname')?.value || ''; S.guestColor = v; S.dlg = { html: guestDialog() }; render(); const el = document.getElementById('gname'); if (el) el.value = n; },
   guestAdd() {
