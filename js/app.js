@@ -209,7 +209,7 @@ function startView() {
       <div class="lbl">${lastTxt}</div></div>`;
   }
   const delta = s30.avg != null && p30.avg != null ? `<span class="${s30.avg >= p30.avg ? 'up' : 'down'}" style="font-size:16px"> ${s30.avg >= p30.avg ? '▲' : '▼'} ${fmt(Math.abs(s30.avg - p30.avg))}</span>` : '';
-  return `<div class="view">
+  return `<div class="view v-start">
     <div class="row"><div><div class="lbl">Hallo</div><div class="c h1">${esc(S.me.name)}</div></div>
       <div class="row" style="gap:12px"><div style="text-align:right"><div class="lbl">Ø 30 Tage</div><div class="c" style="font-size:28px">${fmt(s30.avg)}${delta}</div></div>
       <button class="iconbtn avatar ${grad(me)}" data-a="profile" aria-label="Profil">${esc(S.me.name.slice(0, 1).toUpperCase())}</button></div></div>
@@ -260,7 +260,7 @@ function profileView() {
       <button class="mini" data-a="setDel" data-v="${x.id}" aria-label="Set entfernen">✕</button></div>`;
   };
   const other = st.none ? `<div class="lbl" style="padding:4px 2px">Ohne Set: Ø ${fmt((st.none.p / st.none.d) * 3)} · ${st.none.d} Darts</div>` : '';
-  return `<div class="view">
+  return `<div class="view v-profile">
     <div class="row"><button class="iconbtn" data-a="profileClose" aria-label="Zurück">${ICON.left}</button><div class="c h2">Profil</div><span style="width:38px"></span></div>
     <div class="card row" style="padding:14px"><div class="row" style="gap:12px"><span class="avatar big ${grad(me)}">${esc(S.me.name.slice(0, 1).toUpperCase())}</span><div class="c h1">${esc(S.me.name)}</div></div></div>
     <div class="card"><div class="lbl" style="margin-bottom:8px">Farbe</div>
@@ -283,7 +283,7 @@ function setupView() {
   const seg = (key, label, list) => `<div class="opt"><div class="lbl">${label}</div><div class="seg">${list.map(([v, n]) => `<button class="${s[key] === v ? 'on' : ''}" data-a="set" data-k="${key}" data-v="${v}">${n}</button>`).join('')}</div></div>`;
   const others = S.running.filter((g) => g.mode === 'x01');
   const free = S.profiles.filter((p) => !lu.some((x) => x.key === p.id));
-  return `<div class="view">
+  return `<div class="view v-setup">
     ${lu.length < 5 ? '<div class="c h1">Neues Spiel</div>' : ''}
     ${others.length ? `<button class="card tap" style="text-align:left;border:1.5px solid var(--acc1)" data-a="resume" data-v="${others[0].id}"><div class="c h2">Laufendes Spiel fortsetzen</div><div style="font-size:13px">${esc(names(others[0]))}</div></button>` : ''}
     <div class="card" style="display:flex;flex-direction:column;gap:8px">
@@ -371,8 +371,8 @@ function gameView() {
   const box = (pl) => { const p = pl.key; return `<div class="${p === cur ? cGrad(pl.color) : 'idle'}">
       <div class="meta"><span class="nm">${esc(pl.name.toUpperCase())}${p === cur ? ' ▸' : ''}</span><span>${legs ? (many ? 'L' : 'Legs ') + st.legsWon[p] + (many ? '' : ' · ') : ''}${many ? '' : 'Ø ' + avg(p)}</span></div>
       <div class="c rest ${p === cur ? '' : cTxt(pl.color)}">${st.rem[p]}</div>${many ? `<div class="avg">Ø ${avg(p)}</div>` : ''}</div>`; };
-  return `<div class="view">
-    <div class="row"><button class="iconbtn" data-a="menu" aria-label="Spielmenü">${ICON.x}</button>
+  return `<div class="view v-game">
+    <div class="row ghead"><button class="iconbtn" data-a="menu" aria-label="Spielmenü">${ICON.x}</button>
       <div style="text-align:center"><div class="c h2">${g.settings.start} · ${doubleOut ? 'Double-Out' : 'Single-Out'}</div>${legs ? `<div class="lbl">Leg ${st.leg} · First to ${g.settings.legs}</div>` : ''}</div>
       <button class="iconbtn" data-a="undo" aria-label="Rückgängig">${ICON.undo}</button></div>
     <div class="score ${many ? 'many' : ''}" style="${lu.length === 1 ? 'grid-template-columns:1fr' : ''}">${lu.map(box).join('')}</div>
@@ -399,7 +399,7 @@ function trainListView() {
   const r1 = rate20(wk), r0 = rate20(mineT.filter((g) => { const d = new Date(g.created_at); return d >= prevMon && d < monday; }));
   const run = S.running.find((g) => g.mode !== 'x01');
   const avg = L.x01Stats(S.hist || [], me).avg;
-  return `<div class="view">
+  return `<div class="view v-tlist">
     <div class="row"><div class="c h1">Training</div><span class="pill">${avg != null && avg >= 45 ? 'Fortgeschritten' : 'Einsteiger'}</span></div>
     ${run ? `<button class="hero ${grad(me)} tap" data-a="resumeTrain" data-v="${run.id}"><div><div class="hl">Angefangen</div><div class="c" style="font-size:28px">${L.TRAININGS[run.mode].name}</div><div style="font-size:13px">Weitermachen, wo du aufgehört hast</div></div><div class="c" style="font-size:40px">▶</div></button>`
       : `<button class="hero ${grad(me)} tap" data-a="trainDlg" data-v="${rec}"><div><div class="hl">Empfohlen für heute</div><div class="c" style="font-size:28px">${rec === 'score20' ? 'Scoring auf die 20' : L.TRAININGS[rec].name}</div>
@@ -446,8 +446,8 @@ function trainView() {
     info = `<div class="grid2"><div class="card"><div class="lbl">Ziel ${r.target} · Rest</div><div class="c t" style="font-size:40px">${r.rem}</div><div class="lbl">${co ? co.map((d) => L.label(d.s, d.m)).join(' ') : 'Kein Finish'}</div></div>
       <div class="card"><div class="lbl">Darts übrig</div><div class="c" style="font-size:40px">${r.dartsLeft}</div><div class="lbl">Geschafft ${r.success} von ${r.attempts}</div></div></div>`;
   }
-  return `<div class="view">
-    <div class="row"><button class="iconbtn" data-a="endTrain" aria-label="Training beenden">${ICON.x}</button>
+  return `<div class="view v-train">
+    <div class="row ghead"><button class="iconbtn" data-a="endTrain" aria-label="Training beenden">${ICON.x}</button>
       <div class="c h2">${t.name}</div><button class="iconbtn" data-a="undoTrain" aria-label="Rückgängig">${ICON.undo}</button></div>
     ${info}
     <div class="card play">
@@ -482,7 +482,7 @@ function statsView() {
     else body = statDuel(games);
   }
   const setBar = sets.length && S.statTab !== 'duel' ? `<div class="pills setbar"><button class="pill ${!S.setFilter ? 'on' : ''}" data-a="setFilter" data-v="">Alle Darts</button>${sets.map((x) => `<button class="pill ${S.setFilter === x.id ? 'on' : ''}" data-a="setFilter" data-v="${x.id}">${esc(x.name)}${x.weight ? ' ' + fmt(Number(x.weight), 0) + ' g' : ''}</button>`).join('')}</div>` : '';
-  return `<div class="view">
+  return `<div class="view v-stats">
     <div class="row"><div class="c h1">Statistik</div><div class="pills">
       <button class="pill ${S.range === '30' ? 'on' : ''}" data-a="range" data-v="30">30 Tage</button>
       <button class="pill ${S.range === 'all' ? 'on' : ''}" data-a="range" data-v="all">Gesamt</button></div></div>
