@@ -1082,18 +1082,18 @@ document.addEventListener('visibilitychange', async () => {
   } catch (e) { /* offline */ }
 });
 
-// iOS meldet in der installierten App eine zu kleine Höhe für 100dvh. Deshalb die echte Höhe messen.
+// Sichtbare Höhe messen: 100dvh ist auf iOS in der installierten App teils zu klein.
+// innerHeight ist die Fläche, die der App wirklich zur Verfügung steht.
 function fitHeight() {
-  let h = Math.max(window.innerHeight, document.documentElement.clientHeight);
-  if (navigator.standalone && screen.height) {
-    const land = window.matchMedia('(orientation: landscape)').matches;
-    h = Math.max(h, land ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height));
-  }
+  const h = Math.round(window.visualViewport ? Math.max(window.visualViewport.height, window.innerHeight) : window.innerHeight);
   document.documentElement.style.setProperty('--app-h', h + 'px');
 }
 fitHeight();
 window.addEventListener('resize', fitHeight);
 window.addEventListener('orientationchange', () => setTimeout(fitHeight, 300));
+window.addEventListener('pageshow', fitHeight);
+document.addEventListener('visibilitychange', () => setTimeout(fitHeight, 100));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fitHeight);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 boot();

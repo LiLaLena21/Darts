@@ -10,7 +10,7 @@
 }
 :root[data-c=pink]{--acc1:var(--p1);--acc:var(--gp);--accInk:#fff}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg)}
+html,body{margin:0;height:100%;height:var(--app-h,100%);overflow:hidden;overscroll-behavior:none;background:var(--bg)}
 body{color:var(--ink);font:15px/1.4 Inter,system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 button,input{font:inherit;color:inherit}
