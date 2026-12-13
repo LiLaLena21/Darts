@@ -242,3 +242,5 @@ span.mini{background:none}
 .v-stats .cmp{flex:none}
 .v-stats .duelheat .card{min-height:0}
 @media (max-height:740px){.tv{display:none}.v-stats .duelheat{display:none}.recent .row:nth-child(n+5){display:none}}
+
+.k4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));text-align:center;gap:6px}

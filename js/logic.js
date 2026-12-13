@@ -148,7 +148,8 @@ export function replayTraining(mode, throws, settings = {}) {
     const log = throws.slice(0, rounds * 3).map((t) => ({ ...t, target: tgt, hit: t.segment === tgt }));
     const points = log.reduce((a, t) => a + t.score, 0);
     const hits = log.filter((t) => t.hit).length;
-    const trebles = log.filter((t) => t.hit && t.mult === 3).length;
+    // beim Bull zählt das Bullseye (50) als "Volltreffer", sonst das Triple
+    const trebles = log.filter((t) => t.hit && t.mult === (tgt === 25 ? 2 : 3)).length;
     return {
       log, done: log.length >= rounds * 3, darts: log.length, points, hits, trebles,
       round: Math.min(Math.floor(log.length / 3) + 1, rounds), rounds, target: tgt,

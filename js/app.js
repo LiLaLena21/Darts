@@ -46,6 +46,9 @@ const who = (g, key) => lineup(g).find((p) => p.key === key) || { key, name: '?'
 // aktives Dart-Set eines Spielers (nur wenn es noch existiert)
 const activeSet = (pid) => { const id = S.profiles.find((p) => p.id === pid)?.active_set; return id && (S.sets || []).some((x) => x.id === id) ? id : null; };
 const setName = (id) => { const x = (S.sets || []).find((y) => y.id === id); return x ? x.name + (x.weight ? ` · ${fmt(Number(x.weight), 0)} g` : '') : null; };
+// Anzeige für Scoring-Ziele: 25 heißt Bull
+const tName = (t) => (Number(t) === 25 ? 'Bull' : String(t));
+const topName = (t) => (Number(t) === 25 ? 'Bullseye' : 'Triple ' + t);
 const names = (g) => lineup(g).map((p) => p.name).join(', ');
 const nameOf = (pid) => S.profiles.find((p) => p.id === pid)?.name || '?';
 const opponent = () => S.profiles.find((p) => p.id !== S.me?.id) || null;
@@ -138,7 +141,7 @@ function trainResult(mode) {
   const r = L.replayTraining(mode, g.throws, g.settings);
   let text = '';
   if (mode === 'atc' || mode === 'doubles') text = r.done ? `Zuletzt ${r.darts} Darts` : `Zuletzt ${pct(r.rate)} Treffer`;
-  else if (mode === 'score20') text = `Zuletzt ${r.points} Pkt. auf ${r.target}`;
+  else if (mode === 'score20') text = `Zuletzt ${r.points} Pkt. auf ${tName(r.target)}`;
   else text = `Zuletzt ${r.success} von ${r.attempts} geschafft`;
   return { text, settings: g.settings, date: new Date(g.created_at) };
 }
@@ -417,7 +420,7 @@ function trainDialog(k) {
   const seg = (key, list) => `<div class="seg">${list.map(([v, n]) => `<button class="${S.trainOpt[key] === v ? 'on' : ''}" data-a="topt" data-k="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
   return `<div class="row"><div class="c h2">${t.name}</div><span class="pill">${t.level}</span></div>
     <div style="font-size:14px;color:var(--mut)">${t.info}</div>
-    ${k === 'score20' ? '<div class="lbl">Ziel</div>' + seg('target', [[20, '20'], [19, '19']]) : ''}
+    ${k === 'score20' ? '<div class="lbl">Ziel</div>' + seg('target', [[20, '20'], [19, '19'], [25, 'Bull']]) : ''}
     ${k === 'c121' ? '<div class="lbl">Darts pro Versuch</div>' + seg('darts', [[12, '12'], [9, '9'], [6, '6']]) : ''}
     <div class="lbl">Bestwert ${trainBest(k)} · ${trainResult(k).text}</div>
     <button class="btn main big" data-a="startTrain">Training starten</button>
@@ -439,8 +442,8 @@ function trainView() {
       <div class="card"><div class="lbl">Darts · Quote</div><div class="c" style="font-size:40px">${r.darts}<span class="mut" style="font-size:18px"> · ${pct(r.rate)}</span></div></div></div>`;
   } else if (g.mode === 'score20') {
     target = r.target;
-    info = `<div class="card"><div class="row"><span class="lbl">Aufnahme ${r.round} von ${r.rounds} · Ziel ${r.target}</span><span class="c t" style="font-size:24px">${r.points} Pkt.</span></div><div class="bar"><i style="width:${Math.round(r.progress * 100)}%"></i></div></div>
-      <div class="grid2"><div class="card"><div class="lbl">Treffer ${r.target}</div><div class="c" style="font-size:26px">${pct(r.rate)}</div></div><div class="card"><div class="lbl">Triple ${r.target}</div><div class="c" style="font-size:26px">${pct(r.trebleRate)}</div></div></div>`;
+    info = `<div class="card"><div class="row"><span class="lbl">Aufnahme ${r.round} von ${r.rounds} · Ziel ${tName(r.target)}</span><span class="c t" style="font-size:24px">${r.points} Pkt.</span></div><div class="bar"><i style="width:${Math.round(r.progress * 100)}%"></i></div></div>
+      <div class="grid2"><div class="card"><div class="lbl">Treffer ${tName(r.target)}</div><div class="c" style="font-size:26px">${pct(r.rate)}</div></div><div class="card"><div class="lbl">${topName(r.target)}</div><div class="c" style="font-size:26px">${pct(r.trebleRate)}</div></div></div>`;
   } else if (g.mode === 'c121') {
     const co = L.checkout(r.rem, Math.min(3 - r.inTurn, r.dartsLeft), true);
     info = `<div class="grid2"><div class="card"><div class="lbl">Ziel ${r.target} · Rest</div><div class="c t" style="font-size:40px">${r.rem}</div><div class="lbl">${co ? co.map((d) => L.label(d.s, d.m)).join(' ') : 'Kein Finish'}</div></div>
@@ -531,13 +534,25 @@ function heatThrows(games, pid, target) {
   return trainingOf(games, 'score20', pid).filter((g) => String(g.settings.target || 20) === target).flatMap((g) => g.throws);
 }
 
+// Beim Bull: in welche Richtung die Darts danebengehen (oben, unten, links, rechts)
+function bullSpread(th) {
+  const off = th.filter((x) => x.segment && x.segment !== 25);
+  if (off.length < 10) return '<div class="lbl">Wirf noch ein paar Darts, dann zeigt sich hier eine Richtung.</div>';
+  const dir = { oben: 0, rechts: 0, unten: 0, links: 0 };
+  off.forEach((x) => { const i = L.BOARD_ORDER.indexOf(x.segment); const a = i * 18; dir[a < 45 || a >= 315 ? 'oben' : a < 135 ? 'rechts' : a < 225 ? 'unten' : 'links']++; });
+  const top = Object.entries(dir).sort((a, b) => b[1] - a[1]);
+  const p = (v) => Math.round((v / off.length) * 100) + ' %';
+  return `<div class="k4">${Object.entries(dir).map(([k, v]) => `<div><div class="c" style="font-size:22px">${p(v)}</div><div class="lbl">${k}</div></div>`).join('')}</div>
+    <div class="lbl" style="margin-top:4px">${top[0][1] / off.length > 0.35 ? `Du landest am häufigsten ${top[0][0]} vom Bull.` : 'Deine Darts verteilen sich gleichmäßig ums Bull.'}</div>`;
+}
+
 // Nachbarfelder links und rechts, so wie man sie auf der Scheibe sieht
 const NEIGH = { 20: [5, 1], 19: [7, 3] };
 
 function statHeat(games) {
   const me = S.me.id;
   const th = heatThrows(games, me, S.heatTarget);
-  const opts = [['20', '20'], ['19', '19'], ['d', 'Doppel'], ['all', 'Alle']];
+  const opts = [['20', '20'], ['19', '19'], ['25', 'Bull'], ['d', 'Doppel'], ['all', 'Alle']];
   const n = th.length;
   const share = (f) => (n ? th.filter(f).length / n : null);
   let info = '';
@@ -553,6 +568,12 @@ function statHeat(games) {
         <div class="row" style="font-size:14px"><span><b class="c" style="font-size:24px">${pct(sl)}</b> links in die ${l}</span><span><b class="c" style="font-size:24px">${pct(sr)}</b> rechts in die ${r}</span></div>
         <div class="spread"><i style="width:${(sl || 0) * 100}%;background:var(--warn)"></i><i style="width:${(hit || 0) * 100}%;background:var(--acc1)"></i><i style="width:${(sr || 0) * 100}%;background:var(--mut)"></i></div>
         <div class="lbl" style="margin-top:4px">${hint}</div></div>`;
+  } else if (S.heatTarget === '25') {
+    const hit = share((x) => x.segment === 25), eye = share((x) => x.segment === 25 && x.mult === 2);
+    info = `<div class="grid2">
+        <div class="card"><div class="lbl">Treffer Bull</div><div class="c ${cls(me)}" style="font-size:30px">${pct(hit)}</div><div class="bar"><i style="width:${(hit || 0) * 100}%"></i></div></div>
+        <div class="card"><div class="lbl">Bullseye</div><div class="c" style="font-size:30px">${pct(eye)}</div><div class="bar"><i style="width:${(eye || 0) * 100}%"></i></div></div></div>
+      <div class="card"><div class="lbl" style="margin-bottom:4px">Wohin die Darts sonst gehen</div>${bullSpread(th)}</div>`;
   } else if (S.heatTarget === 'd') {
     const runs = trainingOf(games, 'doubles', me).map((g) => L.replayTraining('doubles', g.throws));
     const hits = runs.reduce((a, r) => a + r.hits, 0), darts = runs.reduce((a, r) => a + r.darts, 0);
@@ -595,7 +616,7 @@ function recentList() {
     }
     const r = L.replayTraining(g.mode, g.throws, g.settings);
     const res = g.mode === 'score20' ? `${r.points} Pkt.` : g.mode === 'c121' ? `${r.success} von ${r.attempts}` : r.done ? `${r.darts} Darts` : pct(r.rate);
-    return `<div class="row"><span>${day(g.created_at)} · ${g.mode === 'score20' ? 'Scoring ' + r.target : L.TRAININGS[g.mode].name}</span><span>${res}</span></div>`;
+    return `<div class="row"><span>${day(g.created_at)} · ${g.mode === 'score20' ? 'Scoring ' + tName(r.target) : L.TRAININGS[g.mode].name}</span><span>${res}</span></div>`;
   }).join('') || '<div class="empty">Noch nichts gespielt.</div>';
 }
 
@@ -793,7 +814,7 @@ function finishTrain(r) {
   S.hist = null;
   let lines = '';
   if (g.mode === 'atc' || g.mode === 'doubles') lines = `<div class="row"><span>Darts</span><b>${r.darts}</b></div><div class="row"><span>Trefferquote</span><b>${pct(r.rate)}</b></div>`;
-  if (g.mode === 'score20') lines = `<div class="row"><span>Punkte</span><b>${r.points}</b></div><div class="row"><span>Ø pro Aufnahme</span><b>${fmt(r.points / r.rounds)}</b></div><div class="row"><span>Treffer ${r.target}</span><b>${pct(r.rate)}</b></div><div class="row"><span>Triple ${r.target}</span><b>${pct(r.trebleRate)}</b></div>`;
+  if (g.mode === 'score20') lines = `<div class="row"><span>Punkte</span><b>${r.points}</b></div><div class="row"><span>Ø pro Aufnahme</span><b>${fmt(r.points / r.rounds)}</b></div><div class="row"><span>Treffer ${tName(r.target)}</span><b>${pct(r.rate)}</b></div><div class="row"><span>${topName(r.target)}</span><b>${pct(r.trebleRate)}</b></div>`;
   if (g.mode === 'c121') lines = `<div class="row"><span>Geschafft</span><b>${r.success} von ${r.attempts}</b></div><div class="row"><span>Höchstes Ziel</span><b>${r.best || '–'}</b></div>`;
   S.dlg = { html: `<div class="c h1 t">Training beendet</div>${lines}<button class="btn main" data-a="trainAgain">Nochmal</button><button class="btn ghost" data-a="closeTrain">Fertig</button>` };
 }
