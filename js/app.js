@@ -655,7 +655,7 @@ function statDuel(games) {
       <div class="${grad(opp.id)}"><div style="font-size:12px;font-weight:600">${esc(opp.name.toUpperCase())}</div><div class="c" style="font-size:40px">${wOp}</div></div></div>
     <div class="card row"><div><div class="lbl">Letzte ${last5.length || 5}</div><div class="dots">${last5.length ? last5.map((x) => `<i class="${grad(x.w)}"></i>`).join('') : '<span class="lbl">noch keine Spiele</span>'}</div></div>
       <div style="text-align:right"><div class="lbl">Serie</div><div class="c ${lastW ? cls(lastW) : ''}" style="font-size:22px">${lastW ? `${esc(nameOf(lastW))} ${streak} ${streak === 1 ? 'Sieg' : 'Siege'}` : '–'}</div></div></div>
-    <div class="card grow cmp">${rows.map(([n, x, y, f]) => cell(x, y, me, false, f) + `<span class="l">${n}</span>` + cell(y, x, opp.id, true, f)).join('')}</div>
+    <div class="card cmp">${rows.map(([n, x, y, f]) => cell(x, y, me, false, f) + `<span class="l">${n}</span>` + cell(y, x, opp.id, true, f)).join('')}</div>
     <div class="duelheat">
       <div class="card">${heatSVG(L.heatCounts(thr(me)), col(me))}</div>
       <div class="card">${heatSVG(L.heatCounts(thr(opp.id)), col(opp.id))}</div></div>`;
@@ -1021,6 +1021,19 @@ document.addEventListener('visibilitychange', async () => {
     render();
   } catch (e) { /* offline */ }
 });
+
+// iOS meldet in der installierten App eine zu kleine Höhe für 100dvh. Deshalb die echte Höhe messen.
+function fitHeight() {
+  let h = Math.max(window.innerHeight, document.documentElement.clientHeight);
+  if (navigator.standalone && screen.height) {
+    const land = window.matchMedia('(orientation: landscape)').matches;
+    h = Math.max(h, land ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height));
+  }
+  document.documentElement.style.setProperty('--app-h', h + 'px');
+}
+fitHeight();
+window.addEventListener('resize', fitHeight);
+window.addEventListener('orientationchange', () => setTimeout(fitHeight, 300));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 boot();
