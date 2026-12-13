@@ -1,6 +1,6 @@
 import { db, sb } from './db.js';
 import * as L from './logic.js';
-import { boardSVG, heatSVG, lineSVG } from './board.js';
+import { boardSVG, heatSVG, lineSVG, miniSVG } from './board.js';
 
 const $app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -77,7 +77,7 @@ async function refreshHome() {
   const [profiles, running, last, sets] = await Promise.all([db.profiles(), db.runningGames(S.me.id), db.lastMatch(S.me.id), db.sets()]);
   S.profiles = profiles; S.sets = sets; S.me = profiles.find((p) => p.id === S.me.id) || S.me; S.running = running; S.last = last[0] || null;
   // Verlauf für die Kennzahlen auf der Startseite und in der Statistik
-  db.history(S.me.id).then((h) => { S.hist = h; if (S.tab === 'start' || S.tab === 'stats') render(); }).catch(() => {});
+  db.history(S.me.id).then((h) => { S.hist = h; if (['start', 'stats', 'train'].includes(S.tab) && !(S.tab === 'train' && S.train)) render(); }).catch(() => {});
 }
 
 function authView() {
@@ -129,15 +129,51 @@ function tabsView() {
 
 const TRAIN_DEFAULTS = { atc: {}, score20: { target: 20, rounds: 10 }, c121: { darts: 12 }, doubles: {} };
 
+// Abgeschlossene Trainings eines Modus von mir, älteste zuerst
+const myTrainings = (mode) => (S.hist || []).filter((x) => x.mode === mode && x.players[0] === S.me.id && x.status === 'finished' && x.throws.length);
+
 function trainResult(mode) {
-  const g = [...(S.hist || [])].reverse().find((x) => x.mode === mode && x.players[0] === S.me.id && x.status === 'finished' && x.throws.length);
-  if (!g) return { text: 'Noch nicht gespielt', settings: null };
+  const g = myTrainings(mode).pop();
+  if (!g) return { text: 'Noch nicht gespielt', settings: null, date: null };
   const r = L.replayTraining(mode, g.throws, g.settings);
   let text = '';
   if (mode === 'atc' || mode === 'doubles') text = r.done ? `Zuletzt ${r.darts} Darts` : `Zuletzt ${pct(r.rate)} Treffer`;
   else if (mode === 'score20') text = `Zuletzt ${r.points} Pkt. auf ${r.target}`;
   else text = `Zuletzt ${r.success} von ${r.attempts} geschafft`;
-  return { text, settings: g.settings };
+  return { text, settings: g.settings, date: new Date(g.created_at) };
+}
+
+function trainBest(mode) {
+  const rs = myTrainings(mode).map((g) => L.replayTraining(mode, g.throws, g.settings));
+  if (mode === 'atc' || mode === 'doubles') { const d = rs.filter((r) => r.done).map((r) => r.darts); return d.length ? `${Math.min(...d)} Darts` : '–'; }
+  if (mode === 'score20') { const d = rs.filter((r) => r.done).map((r) => r.points); return d.length ? `${Math.max(...d)} Pkt.` : '–'; }
+  const d = rs.map((r) => r.best).filter(Boolean); return d.length ? `Ziel ${Math.max(...d)}` : '–';
+}
+
+// Tage mit Training: Serie bis heute und Markierung der letzten 7 Tage
+function trainDays() {
+  const days = new Set((S.hist || []).filter((g) => g.mode !== 'x01' && g.players[0] === S.me.id && g.throws.length).map((g) => new Date(g.created_at).toDateString()));
+  const d = new Date(); const last7 = [];
+  for (let i = 6; i >= 0; i--) { const x = new Date(); x.setDate(d.getDate() - i); last7.push(days.has(x.toDateString())); }
+  let streak = 0; const x = new Date();
+  if (!days.has(x.toDateString())) x.setDate(x.getDate() - 1);
+  while (days.has(x.toDateString())) { streak++; x.setDate(x.getDate() - 1); }
+  return { streak, last7 };
+}
+
+// Empfehlung: das Training deines Levels, das am längsten her ist
+function recommended() {
+  const avg = L.x01Stats(S.hist || [], S.me.id).avg;
+  const pool = avg != null && avg >= 45 ? ['score20', 'c121', 'doubles', 'atc'] : ['score20', 'atc'];
+  return pool.map((k) => ({ k, d: trainResult(k).date })).sort((a, b) => (a.d ? a.d.getTime() : 0) - (b.d ? b.d.getTime() : 0))[0].k;
+}
+
+function trainTile(k, action = 'trainDlg') {
+  const t = L.TRAININGS[k];
+  return `<button class="tile tap" data-a="${action}" data-v="${k}">
+    <span class="c">${t.name}</span><span class="pill">${t.level}</span>
+    <span class="tboard">${miniSVG(k, col(S.me.id))}</span>
+    <span class="pb">Bestwert <b>${trainBest(k)}</b><span class="last">${trainResult(k).text}</span></span></button>`;
 }
 
 function startView() {
@@ -180,8 +216,7 @@ function startView() {
     ${run ? `<button class="card tap ${grad(me)}" style="text-align:left;padding:15px" data-a="resume" data-v="${run.id}"><div class="c" style="font-size:28px">Weiterspielen</div><div style="font-size:13px">${esc(names(run))}</div></button>`
       : `<button class="card tap ${grad(me)}" style="text-align:left;padding:15px" data-a="tab" data-v="play"><div class="c" style="font-size:28px">501 starten</div><div style="font-size:13px">${opp ? 'Mit ' + esc(opp.name) + ', Gästen oder allein' : 'Allein oder mit Gästen'}</div></button>`}
     ${duel}
-    <div class="tiles">${Object.entries(L.TRAININGS).map(([k, t]) => { const r = trainResult(k); return `<button class="tile tap" data-a="quickTrain" data-v="${k}">
-      <span class="pill">${t.level}</span><div><div class="c">${t.name}</div><div class="lbl">${r.text}</div></div></button>`; }).join('')}</div>
+    <div class="tiles">${Object.keys(L.TRAININGS).map((k) => trainTile(k, 'quickTrain')).join('')}</div>
     <div class="mini3">
       <div class="card"><div class="c" style="font-size:24px">${gamesWeek}</div><div class="lbl">Spiele diese Woche</div></div>
       <div class="card"><div class="c" style="font-size:24px">${best ?? '–'}</div><div class="lbl">Höchster Checkout</div></div>
@@ -353,22 +388,40 @@ function gameView() {
 /* ---------------- Training ---------------- */
 
 function trainListView() {
-  const p = S.pickTrain;
-  const t = p && L.TRAININGS[p];
-  const opt = (key, list) => `<div class="pills">${list.map(([v, n]) => `<button class="pill ${S.trainOpt?.[key] === v ? 'on' : ''}" data-a="topt" data-k="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
+  const me = S.me.id;
+  const rec = recommended();
+  const { streak, last7 } = trainDays();
+  const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const prevMon = new Date(monday); prevMon.setDate(prevMon.getDate() - 7);
+  const mineT = (S.hist || []).filter((g) => g.mode !== 'x01' && g.players[0] === me);
+  const wk = mineT.filter((g) => new Date(g.created_at) >= monday);
+  const rate20 = (list) => { const t = list.filter((g) => g.mode === 'score20' && (g.settings.target || 20) === 20).flatMap((g) => g.throws); return t.length ? t.filter((x) => x.segment === 20).length / t.length : null; };
+  const r1 = rate20(wk), r0 = rate20(mineT.filter((g) => { const d = new Date(g.created_at); return d >= prevMon && d < monday; }));
+  const run = S.running.find((g) => g.mode !== 'x01');
+  const avg = L.x01Stats(S.hist || [], me).avg;
   return `<div class="view">
-    <div class="c h1">Training</div>
-    ${S.running.filter((g) => g.mode !== 'x01').slice(0, 1).map((g) => `<button class="card tap" style="text-align:left;border:1.5px solid var(--acc1)" data-a="resumeTrain" data-v="${g.id}"><div class="c h2">${L.TRAININGS[g.mode].name} fortsetzen</div></button>`).join('')}
-    <div class="card"><div class="list">${Object.entries(L.TRAININGS).map(([k, x]) => `<button data-a="pickTrain" data-v="${k}" style="${p === k ? 'color:var(--acc1)' : ''}"><span>${x.name}</span><span class="pill">${x.level}</span></button>`).join('')}</div></div>
-    ${t ? `<div class="card" style="display:flex;flex-direction:column;gap:8px">
-      <div class="row"><div class="c h2">${t.name}</div><span class="pill">${t.level}</span></div>
-      <div class="lbl" style="font-size:13px">${t.info}</div>
-      ${p === 'score20' ? '<div class="lbl">Ziel</div>' + opt('target', [[20, '20'], [19, '19']]) : ''}
-      ${p === 'c121' ? '<div class="lbl">Darts pro Versuch</div>' + opt('darts', [[12, '12 · Einsteiger'], [9, '9 · Fortgeschritten'], [6, '6 · Profi']]) : ''}
-    </div>` : '<div class="empty">Wähle ein Training aus.</div>'}
-    <div class="grow"></div>
-    ${t ? '<button class="btn main" data-a="startTrain">Training starten</button>' : ''}
+    <div class="row"><div class="c h1">Training</div><span class="pill">${avg != null && avg >= 45 ? 'Fortgeschritten' : 'Einsteiger'}</span></div>
+    ${run ? `<button class="hero ${grad(me)} tap" data-a="resumeTrain" data-v="${run.id}"><div><div class="hl">Angefangen</div><div class="c" style="font-size:28px">${L.TRAININGS[run.mode].name}</div><div style="font-size:13px">Weitermachen, wo du aufgehört hast</div></div><div class="c" style="font-size:40px">▶</div></button>`
+      : `<button class="hero ${grad(me)} tap" data-a="trainDlg" data-v="${rec}"><div><div class="hl">Empfohlen für heute</div><div class="c" style="font-size:28px">${rec === 'score20' ? 'Scoring auf die 20' : L.TRAININGS[rec].name}</div>
+        <div style="font-size:13px">${streak ? `${streak} ${streak === 1 ? 'Tag' : 'Tage'} in Folge trainiert` : 'Starte heute deine Serie'}</div>
+        <div class="streak">${last7.map((x) => `<i class="${x ? 'on' : ''}"></i>`).join('')}</div></div><div class="c" style="font-size:40px">▶</div></button>`}
+    <div class="tiles">${Object.keys(L.TRAININGS).map((k) => trainTile(k)).join('')}</div>
+    <div class="card row"><div><div class="lbl">Diese Woche</div><div class="c" style="font-size:24px">${wk.length} ${wk.length === 1 ? 'Training' : 'Trainings'}</div><div class="lbl">${wk.reduce((a, g) => a + g.throws.length, 0)} Darts</div></div>
+      <div style="text-align:right"><div class="lbl">Treffer 20</div><div class="c ${cls(me)}" style="font-size:24px">${pct(r1)}${r1 != null && r0 != null ? ` <span class="${r1 >= r0 ? 'up' : 'down'}" style="font-size:14px">${r1 >= r0 ? '▲' : '▼'} ${Math.round(Math.abs(r1 - r0) * 100)}</span>` : ''}</div></div></div>
   </div>`;
+}
+
+function trainDialog(k) {
+  const t = L.TRAININGS[k];
+  if (!S.trainOpt || S.pickTrain !== k) { S.pickTrain = k; S.trainOpt = { ...(trainResult(k).settings || TRAIN_DEFAULTS[k]) }; }
+  const seg = (key, list) => `<div class="seg">${list.map(([v, n]) => `<button class="${S.trainOpt[key] === v ? 'on' : ''}" data-a="topt" data-k="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
+  return `<div class="row"><div class="c h2">${t.name}</div><span class="pill">${t.level}</span></div>
+    <div style="font-size:14px;color:var(--mut)">${t.info}</div>
+    ${k === 'score20' ? '<div class="lbl">Ziel</div>' + seg('target', [[20, '20'], [19, '19']]) : ''}
+    ${k === 'c121' ? '<div class="lbl">Darts pro Versuch</div>' + seg('darts', [[12, '12'], [9, '9'], [6, '6']]) : ''}
+    <div class="lbl">Bestwert ${trainBest(k)} · ${trainResult(k).text}</div>
+    <button class="btn main big" data-a="startTrain">Training starten</button>
+    <button class="btn ghost" data-a="dlgClose">Abbrechen</button>`;
 }
 
 function trainView() {
@@ -413,8 +466,12 @@ function filterRange(games, days, offset = 0) {
   return games.filter((g) => { const t = new Date(g.created_at).getTime(); return t >= from && t < to; });
 }
 
+function mySets() { return (S.sets || []).filter((x) => x.owner === S.me.id); }
+
 function statsView() {
   const tabs = [['overview', 'Übersicht'], ['heat', 'Heatmap'], ['trend', 'Verlauf'], ['duel', 'Duell']];
+  const sets = mySets();
+  if (S.setFilter && !sets.some((x) => x.id === S.setFilter)) S.setFilter = null;
   let body = '<div class="empty">Lade Statistik…</div>';
   if (S.hist) {
     const days = S.range === '30' ? 30 : 0;
@@ -424,45 +481,57 @@ function statsView() {
     else if (S.statTab === 'trend') body = statTrend(games);
     else body = statDuel(games);
   }
+  const setBar = sets.length && S.statTab !== 'duel' ? `<div class="pills setbar"><button class="pill ${!S.setFilter ? 'on' : ''}" data-a="setFilter" data-v="">Alle Darts</button>${sets.map((x) => `<button class="pill ${S.setFilter === x.id ? 'on' : ''}" data-a="setFilter" data-v="${x.id}">${esc(x.name)}${x.weight ? ' ' + fmt(Number(x.weight), 0) + ' g' : ''}</button>`).join('')}</div>` : '';
   return `<div class="view">
     <div class="row"><div class="c h1">Statistik</div><div class="pills">
       <button class="pill ${S.range === '30' ? 'on' : ''}" data-a="range" data-v="30">30 Tage</button>
       <button class="pill ${S.range === 'all' ? 'on' : ''}" data-a="range" data-v="all">Gesamt</button></div></div>
     <div class="sub">${tabs.map(([k, n]) => `<button class="${S.statTab === k ? 'on' : ''}" data-a="stab" data-v="${k}">${n}</button>`).join('')}</div>
+    ${setBar}
     ${body}
   </div>`;
 }
 
-function trainingOf(games, mode, me = S.me.id) {
-  return games.filter((g) => g.mode === mode && g.players[0] === me);
+// Ein Training zählt für das Set, mit dem sein erster Dart geworfen wurde
+const gameSet = (g) => g.throws.find((t) => t.player_id === S.me.id)?.set_id || null;
+
+function trainingOf(games, mode, me = S.me.id, setId = me === S.me.id ? S.setFilter : null) {
+  return games.filter((g) => g.mode === mode && g.players[0] === me && (!setId || gameSet(g) === setId));
 }
 
 function statOverview(games, days) {
-  const me = S.me.id;
-  const s = L.x01Stats(games, me);
-  const prev = days ? L.x01Stats(filterRange(S.hist, days, days), me) : null;
+  const me = S.me.id, sf = S.setFilter;
+  const s = L.x01Stats(games, me, sf);
+  const prev = days ? L.x01Stats(filterRange(S.hist, days, days), me, sf) : null;
   const delta = (a, b, d = 1, mul = 1) => (a == null || b == null ? '' : `<span class="${a >= b ? 'up' : 'down'}" style="font-size:15px"> ${a >= b ? '▲' : '▼'} ${fmt(Math.abs(a - b) * mul, d)}</span>`);
-  const dbl = trainingOf(games, 'doubles').map((g) => L.replayTraining('doubles', g.throws));
-  const dDarts = dbl.reduce((a, r) => a + r.darts, 0), dHits = dbl.reduce((a, r) => a + r.hits, 0);
-  const sc = trainingOf(games, 'score20').map((g) => L.replayTraining('score20', g.throws, g.settings));
-  const scD = sc.reduce((a, r) => a + r.darts, 0), scH = sc.reduce((a, r) => a + r.hits, 0);
-  const bars = [
-    ['Erste 9 Ø', s.first9, fmt(s.first9), 100],
-    ['Treffer im Doppel-Training', dDarts ? dHits / dDarts : null, pct(dDarts ? dHits / dDarts : null), 1],
-    ['Treffer im Scoring-Training', scD ? scH / scD : null, pct(scD ? scH / scD : null), 1],
-    ['Bust-Quote', s.bustRate, pct(s.bustRate), 1],
-  ];
+  const sets = mySets();
+  const hit20 = (setId) => { const t = games.filter((g) => g.mode === 'score20' && g.players[0] === me && (g.settings.target || 20) === 20 && (!setId || gameSet(g) === setId)).flatMap((g) => g.throws); return t.length ? t.filter((x) => x.segment === 20).length / t.length : null; };
+  let compare = '';
+  if (sets.length) {
+    const rows = sets.map((x) => { const st = L.x01Stats(games, me, x.id); return { x, avg: st.avg, darts: st.darts, games: games.filter((g) => g.mode === 'x01' && g.throws.some((t) => t.player_id === me && t.set_id === x.id)).length, hit: hit20(x.id) }; });
+    const nm = (x) => esc(x.name) + (x.weight ? ' · ' + fmt(Number(x.weight), 0) + ' g' : '');
+    compare = `<div class="lbl">3-Dart-Ø je Dart-Set</div>
+      ${rows.map((r) => `<div class="${sf && sf !== r.x.id ? 'dim' : ''}"><div class="row" style="font-size:14px"><span>${nm(r.x)}</span><b>${fmt(r.avg)}</b></div><div class="bar fat"><i style="width:${r.avg ? Math.min(100, r.avg) : 0}%"></i></div><div class="lbl">${r.darts} Darts · ${r.games} ${r.games === 1 ? 'Spiel' : 'Spiele'}</div></div>`).join('')}
+      <div class="lbl" style="margin-top:4px">Trefferquote 20 im Training</div>
+      ${rows.map((r) => `<div class="${sf && sf !== r.x.id ? 'dim' : ''}"><div class="row" style="font-size:14px"><span>${nm(r.x)}</span><b>${pct(r.hit)}</b></div><div class="bar fat"><i style="width:${r.hit ? r.hit * 100 : 0}%"></i></div></div>`).join('')}`;
+  } else {
+    const bars = [['Erste 9 Ø', s.first9, fmt(s.first9), 100], ['Trefferquote 20 im Training', hit20(null), pct(hit20(null)), 1], ['Bust-Quote', s.bustRate, pct(s.bustRate), 1]];
+    compare = bars.map(([n, v, t, max]) => `<div><div class="row" style="font-size:13px"><span>${n}</span><span>${t}</span></div><div class="bar"><i style="width:${v == null ? 0 : Math.min(100, (v / max) * 100)}%"></i></div></div>`).join('')
+      + '<div class="lbl">Lege im Profil deine Dart-Sets an, dann siehst du hier den Vergleich.</div>';
+  }
   return `<div class="grid2">
       <div class="card"><div class="lbl">3-Dart-Ø</div><div class="c" style="font-size:30px">${fmt(s.avg)}${delta(s.avg, prev?.avg)}</div></div>
-      <div class="card"><div class="lbl">Checkout-Quote</div><div class="c" style="font-size:30px">${pct(s.checkoutRate)}${delta(s.checkoutRate, prev?.checkoutRate, 0, 100)}</div></div>
-      <div class="card"><div class="lbl">Höchster Checkout</div><div class="c" style="font-size:30px">${s.bestCheckout ?? '–'}</div></div>
-      <div class="card"><div class="lbl">Spiele · gewonnen</div><div class="c" style="font-size:30px">${s.played}<span class="mut" style="font-size:18px"> · ${s.won}</span></div></div></div>
-    <div class="card grow" style="display:flex;flex-direction:column;justify-content:space-around">${bars.map(([n, v, t, max]) => `<div><div class="row" style="font-size:13px"><span>${n}</span><span>${t}</span></div><div class="bar"><i style="width:${v == null ? 0 : Math.min(100, (v / max) * 100)}%"></i></div></div>`).join('')}
-    ${prev ? '<div class="lbl">Pfeile: Vergleich zu den 30 Tagen davor</div>' : ''}</div>`;
+      <div class="card"><div class="lbl">Checkout-Quote</div><div class="c" style="font-size:30px">${pct(s.checkoutRate)}${delta(s.checkoutRate, prev?.checkoutRate, 0, 100)}</div></div></div>
+    <div class="card grow" style="display:flex;flex-direction:column;justify-content:space-around;gap:6px">${compare}</div>
+    <div class="mini3">
+      <div class="card"><div class="c" style="font-size:22px">${fmt(s.first9)}</div><div class="lbl">Erste 9 Ø</div></div>
+      <div class="card"><div class="c" style="font-size:22px">${s.bestCheckout ?? '–'}</div><div class="lbl">Höchster Checkout</div></div>
+      <div class="card"><div class="c" style="font-size:22px">${pct(s.bustRate)}</div><div class="lbl">Bust-Quote</div></div></div>`;
 }
 
 function heatThrows(games, pid, target) {
-  if (target === 'all') return games.flatMap((g) => g.throws.filter((t) => t.player_id === pid));
+  const sf = pid === S.me.id ? S.setFilter : null;
+  if (target === 'all') return games.flatMap((g) => g.throws.filter((t) => t.player_id === pid && (!sf || t.set_id === sf)));
   if (target === 'd') return trainingOf(games, 'doubles', pid).flatMap((g) => g.throws);
   return trainingOf(games, 'score20', pid).filter((g) => String(g.settings.target || 20) === target).flatMap((g) => g.throws);
 }
@@ -481,7 +550,7 @@ function statTrend(games) {
   const opts = [['avg', '3-Dart-Ø'], ['co', 'Checkout %'], ['atc', 'Around the Clock'], ['score', 'Scoring']];
   let chart = '', title = '', note = '';
   if (S.trend === 'avg' || S.trend === 'co') {
-    const w = L.x01Stats(games, me).weeks.slice(-12);
+    const w = L.x01Stats(games, me, S.setFilter).weeks.filter((x) => x.avg != null).slice(-12);
     const vals = w.map((x) => (S.trend === 'avg' ? x.avg : x.co == null ? null : x.co * 100));
     title = S.trend === 'avg' ? '3-Dart-Ø pro Woche' : 'Checkout-Quote pro Woche (%)';
     chart = lineSVG([{ values: vals, color: col(me) }], [w[0]?.week.slice(5), w[w.length - 1]?.week.slice(5)]);
@@ -817,13 +886,10 @@ const actions = {
     S.tab = 'train'; S.pickTrain = v;
     startTrain(v, { ...(r.settings || TRAIN_DEFAULTS[v]) });
   },
-  pickTrain(v) {
-    S.tab = 'train'; S.pickTrain = v;
-    S.trainOpt = v === 'score20' ? { target: 20, rounds: 10 } : v === 'c121' ? { darts: 12 } : {};
-    render();
-  },
-  topt(v, el) { S.trainOpt[el.dataset.k] = Number(v); render(); },
-  startTrain() { if (!S.busy) startTrain(S.pickTrain, { ...S.trainOpt }); },
+  pickTrain(v) { S.tab = 'train'; actions.trainDlg(v); },
+  topt(v, el) { S.trainOpt[el.dataset.k] = Number(v); S.dlg = { html: trainDialog(S.pickTrain) }; render(); },
+  trainDlg(v) { S.pickTrain = null; S.dlg = { html: trainDialog(v) }; render(); },
+  startTrain() { if (!S.busy) { S.tab = 'train'; S.dlg = null; startTrain(S.pickTrain, { ...S.trainOpt }); } },
   async resumeTrain(v) {
     S.train = await db.game(v); S.tThrows = await db.throws(v); S.mod = 1; render();
   },
@@ -857,6 +923,7 @@ const actions = {
   stab(v) { S.statTab = v; render(); },
   heat(v) { S.heatTarget = v; render(); },
   trend(v) { S.trend = v; render(); },
+  setFilter(v) { S.setFilter = v || null; render(); },
 };
 
 $app.addEventListener('click', (e) => {

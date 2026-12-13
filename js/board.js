@@ -103,3 +103,20 @@ export function lineSVG(series, labels = []) {
   }
   return `<svg viewBox="-4 -8 308 126" class="chart">${s}</svg><div class="axl"><span>${labels[0] || ''}</span><span>${labels[1] || ''}</span></div>`;
 }
+
+// Kleine Scheibe für die Trainingskacheln: zeigt, worum es im Training geht
+export function miniSVG(mode, color) {
+  let s = '';
+  BOARD_ORDER.forEach((n, i) => {
+    const a1 = i * 18 - 9, a2 = a1 + 18, o = i % 2;
+    s += seg(R.obull, R.dOut, a1, a2, o ? 'var(--b1)' : 'var(--b2)');
+    s += seg(R.tIn, R.tOut, a1, a2, 'var(--b3)') + seg(R.dIn, R.dOut, a1, a2, 'var(--b3)');
+    if (mode === 'atc' && n <= 8) s += seg(R.obull, R.dOut, a1, a2, color, `opacity="${(0.2 + n * 0.09).toFixed(2)}"`);
+    if (mode === 'score20' && n === 20) s += seg(R.obull, R.dOut, a1, a2, color, 'opacity=".95"');
+    if (mode === 'c121' && (n === 20 || n === 19)) s += seg(R.tIn, R.tOut, a1, a2, color, 'opacity=".95"');
+    if (mode === 'c121' && n === 12) s += seg(R.dIn, R.dOut, a1, a2, color, 'opacity=".95"');
+    if (mode === 'doubles') s += seg(R.dIn, R.dOut, a1, a2, color, 'opacity=".85"');
+  });
+  s += `<circle cx="${C}" cy="${C}" r="${R.obull}" fill="var(--b4)"/><circle cx="${C}" cy="${C}" r="${R.bull}" fill="${mode === 'doubles' ? color : 'var(--ink)'}"/>`;
+  return `<svg viewBox="16 16 268 268" class="mini-board" aria-hidden="true">${s}</svg>`;
+}

@@ -207,7 +207,8 @@ export function weekKey(d) {
 }
 
 // games: [{ id, mode, settings, players, created_at, throws: [...] }]
-export function x01Stats(games, me) {
+// setId: nur Aufnahmen mit diesem Dart-Set zählen (null = alle)
+export function x01Stats(games, me, setId = null) {
   let points = 0, darts = 0, f9p = 0, f9d = 0, turns = 0, busts = 0;
   let coAtt = 0, coHit = 0, best = 0, played = 0, won = 0;
   const weeks = {};
@@ -226,21 +227,25 @@ export function x01Stats(games, me) {
     const legTurnCount = {};
     for (const k of Object.keys(byTurn).sort((a, b) => a - b)) {
       const tt = byTurn[k];
+      const leg = tt[0].leg;
+      legTurnCount[leg] = (legTurnCount[leg] || 0) + 1;
+      if (setId && tt[0].set_id !== setId) continue;
       const bust = tt.some((e) => e.bust);
       const sc = bust ? 0 : tt.reduce((a, e) => a + e.score, 0);
       points += sc; darts += tt.length; turns++; if (bust) busts++;
       weeks[wk].p += sc; weeks[wk].d += tt.length;
-      const leg = tt[0].leg;
-      legTurnCount[leg] = (legTurnCount[leg] || 0) + 1;
       if (legTurnCount[leg] <= 3) { f9p += sc; f9d += tt.length; }
     }
     for (const e of mine) {
+      if (setId && e.set_id !== setId) continue;
       const canFinish = doubleOut
         ? (e.before <= 40 && e.before % 2 === 0) || e.before === 50
         : e.before <= 60;
       if (canFinish) { coAtt++; weeks[wk].att++; }
     }
     for (const w of st.legWins) if (w.player === me) {
+      const lastDart = mine.filter((e) => e.leg === w.leg).pop();
+      if (setId && (!lastDart || lastDart.set_id !== setId)) continue;
       coHit++; weeks[wk].hit++;
       best = Math.max(best, w.checkout);
     }
