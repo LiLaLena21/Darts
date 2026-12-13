@@ -211,6 +211,8 @@ export function weekKey(d) {
 export function x01Stats(games, me, setId = null) {
   let points = 0, darts = 0, f9p = 0, f9d = 0, turns = 0, busts = 0;
   let coAtt = 0, coHit = 0, best = 0, played = 0, won = 0;
+  const turnScores = []; let bestTurn = null, bestRoute = null;
+  const perGame = [];
   const weeks = {};
   for (const g of games) {
     const keys = lineupKeys(g);
@@ -221,6 +223,7 @@ export function x01Stats(games, me, setId = null) {
     const wk = weekKey(new Date(g.created_at));
     weeks[wk] ||= { p: 0, d: 0, att: 0, hit: 0 };
     const mine = st.log.filter((e) => e.player === me);
+    let gp = 0, gd = 0;
     // nach Aufnahmen gruppieren
     const byTurn = {};
     for (const e of mine) (byTurn[e.turnIdx] ||= []).push(e);
@@ -235,6 +238,9 @@ export function x01Stats(games, me, setId = null) {
       points += sc; darts += tt.length; turns++; if (bust) busts++;
       weeks[wk].p += sc; weeks[wk].d += tt.length;
       if (legTurnCount[leg] <= 3) { f9p += sc; f9d += tt.length; }
+      turnScores.push(sc);
+      if (!bestTurn || sc > bestTurn.sc) bestTurn = { sc, darts: tt.map((e) => label(e.segment, e.mult)) };
+      gp += sc; gd += tt.length;
     }
     for (const e of mine) {
       if (setId && e.set_id !== setId) continue;
@@ -247,15 +253,20 @@ export function x01Stats(games, me, setId = null) {
       const lastDart = mine.filter((e) => e.leg === w.leg).pop();
       if (setId && (!lastDart || lastDart.set_id !== setId)) continue;
       coHit++; weeks[wk].hit++;
-      best = Math.max(best, w.checkout);
+      if (w.checkout > best) {
+        best = w.checkout;
+        bestRoute = mine.filter((e) => e.leg === w.leg && e.turnIdx === lastDart.turnIdx).map((e) => label(e.segment, e.mult));
+      }
     }
+    if (gd) perGame.push({ id: g.id, date: g.created_at, avg: (gp / gd) * 3, won: st.winner === me, finished: st.finished, keys });
   }
   return {
     avg: darts ? (points / darts) * 3 : null,
     first9: f9d ? (f9p / f9d) * 3 : null,
     checkoutRate: coAtt ? coHit / coAtt : null,
     bustRate: turns ? busts / turns : null,
-    bestCheckout: best || null, played, won, darts,
+    bestCheckout: best || null, bestRoute, bestTurn, turnScores, perGame, played, won, darts,
+    count: (min) => turnScores.filter((x) => x >= min).length,
     weeks: Object.entries(weeks).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => ({
       week: k, avg: v.d ? (v.p / v.d) * 3 : null, co: v.att ? v.hit / v.att : null,
     })),

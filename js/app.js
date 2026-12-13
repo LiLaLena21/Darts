@@ -499,34 +499,29 @@ function trainingOf(games, mode, me = S.me.id, setId = me === S.me.id ? S.setFil
   return games.filter((g) => g.mode === mode && g.players[0] === me && (!setId || gameSet(g) === setId));
 }
 
+const arrow = (a, b, d = 1, mul = 1) => (a == null || b == null ? '' : `<div class="${a >= b ? 'up' : 'down'}" style="font-size:12px">${a >= b ? '▲' : '▼'} ${fmt(Math.abs(a - b) * mul, d)}</div>`);
+
 function statOverview(games, days) {
   const me = S.me.id, sf = S.setFilter;
   const s = L.x01Stats(games, me, sf);
   const prev = days ? L.x01Stats(filterRange(S.hist, days, days), me, sf) : null;
-  const delta = (a, b, d = 1, mul = 1) => (a == null || b == null ? '' : `<span class="${a >= b ? 'up' : 'down'}" style="font-size:15px"> ${a >= b ? '▲' : '▼'} ${fmt(Math.abs(a - b) * mul, d)}</span>`);
-  const sets = mySets();
-  const hit20 = (setId) => { const t = games.filter((g) => g.mode === 'score20' && g.players[0] === me && (g.settings.target || 20) === 20 && (!setId || gameSet(g) === setId)).flatMap((g) => g.throws); return t.length ? t.filter((x) => x.segment === 20).length / t.length : null; };
-  let compare = '';
-  if (sets.length) {
-    const rows = sets.map((x) => { const st = L.x01Stats(games, me, x.id); return { x, avg: st.avg, darts: st.darts, games: games.filter((g) => g.mode === 'x01' && g.throws.some((t) => t.player_id === me && t.set_id === x.id)).length, hit: hit20(x.id) }; });
-    const nm = (x) => esc(x.name) + (x.weight ? ' · ' + fmt(Number(x.weight), 0) + ' g' : '');
-    compare = `<div class="lbl">3-Dart-Ø je Dart-Set</div>
-      ${rows.map((r) => `<div class="${sf && sf !== r.x.id ? 'dim' : ''}"><div class="row" style="font-size:14px"><span>${nm(r.x)}</span><b>${fmt(r.avg)}</b></div><div class="bar fat"><i style="width:${r.avg ? Math.min(100, r.avg) : 0}%"></i></div><div class="lbl">${r.darts} Darts · ${r.games} ${r.games === 1 ? 'Spiel' : 'Spiele'}</div></div>`).join('')}
-      <div class="lbl" style="margin-top:4px">Trefferquote 20 im Training</div>
-      ${rows.map((r) => `<div class="${sf && sf !== r.x.id ? 'dim' : ''}"><div class="row" style="font-size:14px"><span>${nm(r.x)}</span><b>${pct(r.hit)}</b></div><div class="bar fat"><i style="width:${r.hit ? r.hit * 100 : 0}%"></i></div></div>`).join('')}`;
-  } else {
-    const bars = [['Erste 9 Ø', s.first9, fmt(s.first9), 100], ['Trefferquote 20 im Training', hit20(null), pct(hit20(null)), 1], ['Bust-Quote', s.bustRate, pct(s.bustRate), 1]];
-    compare = bars.map(([n, v, t, max]) => `<div><div class="row" style="font-size:13px"><span>${n}</span><span>${t}</span></div><div class="bar"><i style="width:${v == null ? 0 : Math.min(100, (v / max) * 100)}%"></i></div></div>`).join('')
-      + '<div class="lbl">Lege im Profil deine Dart-Sets an, dann siehst du hier den Vergleich.</div>';
-  }
-  return `<div class="grid2">
-      <div class="card"><div class="lbl">3-Dart-Ø</div><div class="c" style="font-size:30px">${fmt(s.avg)}${delta(s.avg, prev?.avg)}</div></div>
-      <div class="card"><div class="lbl">Checkout-Quote</div><div class="c" style="font-size:30px">${pct(s.checkoutRate)}${delta(s.checkoutRate, prev?.checkoutRate, 0, 100)}</div></div></div>
-    <div class="card grow" style="display:flex;flex-direction:column;justify-content:space-around;gap:6px">${compare}</div>
-    <div class="mini3">
-      <div class="card"><div class="c" style="font-size:22px">${fmt(s.first9)}</div><div class="lbl">Erste 9 Ø</div></div>
-      <div class="card"><div class="c" style="font-size:22px">${s.bestCheckout ?? '–'}</div><div class="lbl">Höchster Checkout</div></div>
-      <div class="card"><div class="c" style="font-size:22px">${pct(s.bustRate)}</div><div class="lbl">Bust-Quote</div></div></div>`;
+  const k = (lbl, val, sub) => `<div class="card"><div class="lbl">${lbl}</div><div class="c">${val}</div>${sub || '<div class="lbl">&nbsp;</div>'}</div>`;
+  const ts = s.turnScores;
+  const bands = [['0–39', 0, 39], ['40–59', 40, 59], ['60–99', 60, 99], ['100+', 100, 139], ['140+', 140, 179], ['180', 180, 180]];
+  const cnt = bands.map(([, lo, hi]) => ts.filter((x) => x >= lo && x <= hi).length);
+  const max = Math.max(1, ...cnt);
+  return `<div class="k6">
+      ${k('3-Dart-Ø', fmt(s.avg), arrow(s.avg, prev?.avg))}
+      ${k('Erste 9 Ø', fmt(s.first9), arrow(s.first9, prev?.first9))}
+      ${k('Checkout', pct(s.checkoutRate), arrow(s.checkoutRate, prev?.checkoutRate, 0, 100))}
+      ${k('Höchster CO', s.bestCheckout ?? '–', s.bestRoute ? `<div class="lbl">${s.bestRoute.join(' ')}</div>` : '')}
+      ${k('Beste Aufnahme', s.bestTurn ? s.bestTurn.sc : '–', s.bestTurn ? `<div class="lbl">${s.bestTurn.darts.join(' ')}</div>` : '')}
+      ${k('Spiele · Siege', `${s.played} · ${s.won}`, s.played ? `<div class="lbl">${Math.round((s.won / s.played) * 100)} %</div>` : '')}
+    </div>
+    <div class="card grow dist"><div class="lbl">Aufnahmen-Verteilung${ts.length ? ` · ${ts.length} Aufnahmen` : ''}</div>
+      ${ts.length ? bands.map(([n], i) => `<div class="dr"><span>${n}</span><div class="bar"><i style="width:${(cnt[i] / max) * 100}%"></i></div><b>${cnt[i]}</b></div>`).join('') : '<div class="empty">Spiel ein paar Runden 501, dann siehst du hier, wie sich deine Aufnahmen verteilen.</div>'}
+    </div>
+    <div class="tv"><div class="card"><div class="c ${cls(me)}">${s.count(100)}</div><div class="lbl">100er</div></div><div class="card"><div class="c ${cls(me)}">${s.count(140)}</div><div class="lbl">140er</div></div><div class="card"><div class="c ${cls(me)}">${s.count(180)}</div><div class="lbl">180er</div></div></div>`;
 }
 
 function heatThrows(games, pid, target) {
@@ -536,37 +531,105 @@ function heatThrows(games, pid, target) {
   return trainingOf(games, 'score20', pid).filter((g) => String(g.settings.target || 20) === target).flatMap((g) => g.throws);
 }
 
+// Nachbarfelder links und rechts, so wie man sie auf der Scheibe sieht
+const NEIGH = { 20: [5, 1], 19: [7, 3] };
+
 function statHeat(games) {
-  const th = heatThrows(games, S.me.id, S.heatTarget);
-  const opts = [['20', '20'], ['19', '19'], ['d', 'Doppel'], ['all', 'Alle Würfe']];
-  return `<div class="card grow" style="display:flex;flex-direction:column;gap:8px">
-    <div class="row"><span class="lbl">Ziel</span><div class="pills">${opts.map(([v, n]) => `<button class="pill ${S.heatTarget === v ? 'on' : ''}" data-a="heat" data-v="${v}">${n}</button>`).join('')}</div></div>
-    <div class="boardbox">${th.length ? heatSVG(L.heatCounts(th), col(S.me.id)) : '<div class="empty">Noch keine Würfe für dieses Ziel. Daten kommen aus dem Scoring- bzw. Doppel-Training.</div>'}</div>
-    <div class="lbl" style="text-align:center">${th.length} Darts · je kräftiger, desto öfter getroffen</div></div>`;
+  const me = S.me.id;
+  const th = heatThrows(games, me, S.heatTarget);
+  const opts = [['20', '20'], ['19', '19'], ['d', 'Doppel'], ['all', 'Alle']];
+  const n = th.length;
+  const share = (f) => (n ? th.filter(f).length / n : null);
+  let info = '';
+  if (S.heatTarget === '20' || S.heatTarget === '19') {
+    const t = Number(S.heatTarget), [l, r] = NEIGH[t];
+    const hit = share((x) => x.segment === t), tr = share((x) => x.segment === t && x.mult === 3);
+    const sl = share((x) => x.segment === l), sr = share((x) => x.segment === r);
+    const hint = n < 15 ? 'Wirf noch ein paar Darts, dann wird die Streuung aussagekräftig.' : sl - sr > 0.05 ? 'Du ziehst eher nach links.' : sr - sl > 0.05 ? 'Du ziehst eher nach rechts.' : 'Deine Streuung ist ausgeglichen.';
+    info = `<div class="grid2">
+        <div class="card"><div class="lbl">Treffer ${t}</div><div class="c ${cls(me)}" style="font-size:30px">${pct(hit)}</div><div class="bar"><i style="width:${(hit || 0) * 100}%"></i></div></div>
+        <div class="card"><div class="lbl">Triple ${t}</div><div class="c" style="font-size:30px">${pct(tr)}</div><div class="bar"><i style="width:${(tr || 0) * 100}%"></i></div></div></div>
+      <div class="card"><div class="lbl" style="margin-bottom:4px">Streuung neben der ${t}</div>
+        <div class="row" style="font-size:14px"><span><b class="c" style="font-size:24px">${pct(sl)}</b> links in die ${l}</span><span><b class="c" style="font-size:24px">${pct(sr)}</b> rechts in die ${r}</span></div>
+        <div class="spread"><i style="width:${(sl || 0) * 100}%;background:var(--warn)"></i><i style="width:${(hit || 0) * 100}%;background:var(--acc1)"></i><i style="width:${(sr || 0) * 100}%;background:var(--mut)"></i></div>
+        <div class="lbl" style="margin-top:4px">${hint}</div></div>`;
+  } else if (S.heatTarget === 'd') {
+    const runs = trainingOf(games, 'doubles', me).map((g) => L.replayTraining('doubles', g.throws));
+    const hits = runs.reduce((a, r) => a + r.hits, 0), darts = runs.reduce((a, r) => a + r.darts, 0);
+    const byD = {}; th.filter((x) => x.mult === 2).forEach((x) => (byD[x.segment] = (byD[x.segment] || 0) + 1));
+    const bestD = Object.entries(byD).sort((a, b) => b[1] - a[1])[0];
+    info = `<div class="grid2">
+      <div class="card"><div class="lbl">Doppel-Treffer</div><div class="c ${cls(me)}" style="font-size:30px">${pct(darts ? hits / darts : null)}</div><div class="bar"><i style="width:${darts ? (hits / darts) * 100 : 0}%"></i></div></div>
+      <div class="card"><div class="lbl">Darts pro Doppel</div><div class="c" style="font-size:30px">${hits ? fmt(darts / hits) : '–'}</div><div class="lbl">Lieblingsdoppel ${bestD ? (bestD[0] === '25' ? 'Bull' : 'D' + bestD[0]) : '–'}</div></div></div>`;
+  } else {
+    info = `<div class="grid2">
+      <div class="card"><div class="lbl">Darts</div><div class="c" style="font-size:30px">${n}</div><div class="lbl">Miss ${pct(share((x) => !x.segment))}</div></div>
+      <div class="card"><div class="lbl">Triple · Double</div><div class="c" style="font-size:30px">${pct(share((x) => x.mult === 3))}</div><div class="lbl">Double ${pct(share((x) => x.mult === 2))}</div></div></div>`;
+  }
+  return `<div class="row"><span class="lbl">Ziel</span><div class="pills">${opts.map(([v, t]) => `<button class="pill ${S.heatTarget === v ? 'on' : ''}" data-a="heat" data-v="${v}">${t}</button>`).join('')}</div></div>
+    <div class="card grow boardbox" style="padding:6px">${n ? heatSVG(L.heatCounts(th), col(me)) : '<div class="empty">Noch keine Würfe für dieses Ziel. Die Daten kommen aus dem Scoring- bzw. Doppel-Training.</div>'}</div>
+    ${info}`;
+}
+
+// Trend als Steigung einer Ausgleichsgeraden
+function slope(v) {
+  const n = v.length; if (n < 2) return null;
+  const mx = (n - 1) / 2, my = v.reduce((a, b) => a + b, 0) / n;
+  let num = 0, den = 0; v.forEach((y, x) => { num += (x - mx) * (y - my); den += (x - mx) ** 2; });
+  return num / den;
+}
+
+function recentList() {
+  const me = S.me.id;
+  const list = [...(S.hist || [])].filter((g) => g.status === 'finished' && g.throws.length).slice(-5).reverse();
+  const day = (d) => { const x = new Date(d), t = new Date(); const y = new Date(); y.setDate(t.getDate() - 1);
+    return x.toDateString() === t.toDateString() ? 'Heute' : x.toDateString() === y.toDateString() ? 'Gestern' : x.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' }); };
+  return list.map((g) => {
+    if (g.mode === 'x01') {
+      const lu = lineup(g), keys = lu.map((p) => p.key);
+      const st = L.replayX01(g.throws, keys, g.settings);
+      const s = L.x01Stats([g], me);
+      const others = lu.filter((p) => p.key !== me).map((p) => p.name);
+      return `<div class="row"><span>${day(g.created_at)} · ${others.length ? (others.length === 1 ? 'gegen ' : 'mit ') + esc(others.join(', ')) : '501 allein'}</span>
+        <span>${others.length ? (st.winner === me ? `<b class="${cls(me)}">Sieg</b>` : '<b class="down">Niederlage</b>') + ' · ' : ''}Ø ${fmt(s.avg)}</span></div>`;
+    }
+    const r = L.replayTraining(g.mode, g.throws, g.settings);
+    const res = g.mode === 'score20' ? `${r.points} Pkt.` : g.mode === 'c121' ? `${r.success} von ${r.attempts}` : r.done ? `${r.darts} Darts` : pct(r.rate);
+    return `<div class="row"><span>${day(g.created_at)} · ${g.mode === 'score20' ? 'Scoring ' + r.target : L.TRAININGS[g.mode].name}</span><span>${res}</span></div>`;
+  }).join('') || '<div class="empty">Noch nichts gespielt.</div>';
 }
 
 function statTrend(games) {
   const me = S.me.id;
   const opts = [['avg', '3-Dart-Ø'], ['co', 'Checkout %'], ['atc', 'Around the Clock'], ['score', 'Scoring']];
-  let chart = '', title = '', note = '';
-  if (S.trend === 'avg' || S.trend === 'co') {
-    const w = L.x01Stats(games, me, S.setFilter).weeks.filter((x) => x.avg != null).slice(-12);
-    const vals = w.map((x) => (S.trend === 'avg' ? x.avg : x.co == null ? null : x.co * 100));
-    title = S.trend === 'avg' ? '3-Dart-Ø pro Woche' : 'Checkout-Quote pro Woche (%)';
-    chart = lineSVG([{ values: vals, color: col(me) }], [w[0]?.week.slice(5), w[w.length - 1]?.week.slice(5)]);
+  let vals = [], title = '', labels = [], better = 'high', unit = (v) => fmt(v);
+  if (S.trend === 'avg') {
+    const pg = L.x01Stats(games, me, S.setFilter).perGame.slice(-15);
+    vals = pg.map((x) => x.avg); title = 'Ø pro Spiel'; labels = pg.map((x) => x.date);
+  } else if (S.trend === 'co') {
+    const w = L.x01Stats(games, me, S.setFilter).weeks.filter((x) => x.co != null).slice(-12);
+    vals = w.map((x) => x.co * 100); title = 'Checkout-Quote pro Woche'; labels = w.map((x) => x.week); unit = (v) => Math.round(v) + ' %';
   } else if (S.trend === 'atc') {
     const r = trainingOf(games, 'atc').map((g) => ({ g, r: L.replayTraining('atc', g.throws) })).filter((x) => x.r.done).slice(-15);
-    title = 'Darts bis zum Bull (weniger ist besser)';
-    chart = lineSVG([{ values: r.map((x) => x.r.darts), color: col(me) }], [r[0] && new Date(r[0].g.created_at).toLocaleDateString('de-DE'), r.length && new Date(r[r.length - 1].g.created_at).toLocaleDateString('de-DE')]);
-    note = `${r.length} abgeschlossene Runden`;
+    vals = r.map((x) => x.r.darts); title = 'Darts bis zum Bull'; labels = r.map((x) => x.g.created_at); better = 'low'; unit = (v) => Math.round(v);
   } else {
     const r = trainingOf(games, 'score20').map((g) => ({ g, r: L.replayTraining('score20', g.throws, g.settings) })).filter((x) => x.r.done).slice(-15);
-    title = 'Punkte pro Scoring-Training';
-    chart = lineSVG([{ values: r.map((x) => x.r.points), color: col(me) }], [r[0] && new Date(r[0].g.created_at).toLocaleDateString('de-DE'), r.length && new Date(r[r.length - 1].g.created_at).toLocaleDateString('de-DE')]);
-    note = `${r.length} abgeschlossene Trainings`;
+    vals = r.map((x) => x.r.points); title = 'Punkte pro Scoring-Training'; labels = r.map((x) => x.g.created_at); unit = (v) => Math.round(v);
   }
+  const lbl = (x) => (!x ? '' : x.includes('-W') ? 'KW ' + x.slice(6) : new Date(x).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' }));
+  const sl = slope(vals);
+  const good = sl == null ? null : better === 'high' ? sl >= 0 : sl <= 0;
+  const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+  const hi = vals.length ? (better === 'high' ? Math.max(...vals) : Math.min(...vals)) : null;
+  const lo = vals.length ? (better === 'high' ? Math.min(...vals) : Math.max(...vals)) : null;
   return `<div class="pills">${opts.map(([v, n]) => `<button class="pill ${S.trend === v ? 'on' : ''}" data-a="trend" data-v="${v}">${n}</button>`).join('')}</div>
-    <div class="card grow" style="display:flex;flex-direction:column;justify-content:center;gap:8px"><div class="lbl">${title}</div>${chart}<div class="lbl">${note}</div></div>`;
+    <div class="card"><div class="row"><span class="lbl">${title}</span>${sl != null ? `<span class="${good ? 'up' : 'down'}" style="font-size:13px;font-weight:600">${sl >= 0 ? '▲' : '▼'} ${S.trend === 'co' ? Math.round(Math.abs(sl)) + ' %' : fmt(Math.abs(sl))} pro ${S.trend === 'co' ? 'Woche' : 'Mal'}</span>` : ''}</div>
+      ${lineSVG([{ values: vals, color: col(me) }], [lbl(labels[0]), lbl(labels[labels.length - 1])])}</div>
+    <div class="k3">
+      <div class="card"><div class="lbl">Bestwert</div><div class="c">${hi == null ? '–' : unit(hi)}</div></div>
+      <div class="card"><div class="lbl">Durchschnitt</div><div class="c">${avg == null ? '–' : unit(avg)}</div></div>
+      <div class="card"><div class="lbl">Schlechtester</div><div class="c">${lo == null ? '–' : unit(lo)}</div></div></div>
+    <div class="card grow recent"><div class="lbl" style="margin-bottom:2px">Letzte Spiele und Trainings</div>${recentList()}</div>`;
 }
 
 function statDuel(games) {
@@ -574,17 +637,28 @@ function statDuel(games) {
   if (!opp) return '<div class="empty">Sobald ein zweiter Spieler registriert ist, siehst du hier euer Duell.</div>';
   const me = S.me.id;
   const shared = games.filter((g) => { const k = L.lineupKeys(g); return g.mode === 'x01' && k.length === 2 && k.includes(me) && k.includes(opp.id); });
-  const fin = shared.filter((g) => g.status === 'finished');
-  const wMe = fin.filter((g) => g.winner === me).length, wOp = fin.filter((g) => g.winner === opp.id).length;
+  const fin = shared.filter((g) => g.status === 'finished').map((g) => ({ g, w: L.replayX01(g.throws, L.lineupKeys(g), g.settings).winner }));
+  const wMe = fin.filter((x) => x.w === me).length, wOp = fin.filter((x) => x.w === opp.id).length;
+  const last5 = fin.slice(-5);
+  let streak = 0; const lastW = fin.length ? fin[fin.length - 1].w : null;
+  for (let i = fin.length - 1; i >= 0 && fin[i].w === lastW; i--) streak++;
+  const a = L.x01Stats(shared, me), b = L.x01Stats(shared, opp.id);
+  const rows = [
+    ['3-Dart-Ø', a.avg, b.avg, (v) => fmt(v)], ['Erste 9 Ø', a.first9, b.first9, (v) => fmt(v)],
+    ['Checkout', a.checkoutRate, b.checkoutRate, pct], ['Höchster CO', a.bestCheckout, b.bestCheckout, (v) => v ?? '–'],
+    ['Beste Aufnahme', a.bestTurn?.sc, b.bestTurn?.sc, (v) => v ?? '–'], ['100+ Aufnahmen', a.count(100), b.count(100), (v) => v],
+  ];
   const thr = (pid) => shared.flatMap((g) => g.throws.filter((t) => t.player_id === pid));
-  const sMe = L.x01Stats(shared, me), sOp = L.x01Stats(shared, opp.id);
+  const cell = (v, o, pid, right, f) => { const win = v != null && (o == null || v > o); return `<span class="n ${win ? cls(pid) + ' w' : ''}" style="${right ? 'text-align:right;' : ''}${win ? `background:color-mix(in srgb,${col(pid)} 14%,transparent)` : ''}">${v == null ? '–' : f(v)}</span>`; };
   return `<div class="score" style="text-align:center">
-      <div class="${grad(me)}"><div style="font-size:12px;font-weight:600">${esc(S.me.name.toUpperCase())} · Ø ${fmt(sMe.avg)}</div><div class="c" style="font-size:40px">${wMe}</div></div>
-      <div class="${grad(opp.id)}"><div style="font-size:12px;font-weight:600">${esc(opp.name.toUpperCase())} · Ø ${fmt(sOp.avg)}</div><div class="c" style="font-size:40px">${wOp}</div></div></div>
+      <div class="${grad(me)}"><div style="font-size:12px;font-weight:600">${esc(S.me.name.toUpperCase())}</div><div class="c" style="font-size:40px">${wMe}</div></div>
+      <div class="${grad(opp.id)}"><div style="font-size:12px;font-weight:600">${esc(opp.name.toUpperCase())}</div><div class="c" style="font-size:40px">${wOp}</div></div></div>
+    <div class="card row"><div><div class="lbl">Letzte ${last5.length || 5}</div><div class="dots">${last5.length ? last5.map((x) => `<i class="${grad(x.w)}"></i>`).join('') : '<span class="lbl">noch keine Spiele</span>'}</div></div>
+      <div style="text-align:right"><div class="lbl">Serie</div><div class="c ${lastW ? cls(lastW) : ''}" style="font-size:22px">${lastW ? `${esc(nameOf(lastW))} ${streak} ${streak === 1 ? 'Sieg' : 'Siege'}` : '–'}</div></div></div>
+    <div class="card grow cmp">${rows.map(([n, x, y, f]) => cell(x, y, me, false, f) + `<span class="l">${n}</span>` + cell(y, x, opp.id, true, f)).join('')}</div>
     <div class="duelheat">
       <div class="card">${heatSVG(L.heatCounts(thr(me)), col(me))}</div>
-      <div class="card">${heatSVG(L.heatCounts(thr(opp.id)), col(opp.id))}</div></div>
-    <div class="lbl" style="text-align:center">Alle Würfe aus euren gemeinsamen Spielen · ${fin.length} Spiele</div>`;
+      <div class="card">${heatSVG(L.heatCounts(thr(opp.id)), col(opp.id))}</div></div>`;
 }
 
 /* ---------------- Dialoge ---------------- */
