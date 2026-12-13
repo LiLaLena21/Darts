@@ -158,3 +158,15 @@ span.mini{background:none}
 .duelheat{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:10px;flex:1;min-height:0}
 .duelheat .card{padding:6px;min-height:0;display:flex;align-items:center;justify-content:center}
 .duelheat svg{height:100%;width:auto;aspect-ratio:1;max-width:100%}
+
+/* Profil und Dart-Sets */
+.avatar{border-radius:50%;font-family:var(--cond);font-weight:700;font-size:20px}
+.avatar.big{width:52px;height:52px;display:grid;place-items:center;font-size:26px}
+.setlist{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}
+.setrow{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center;background:var(--card2);border-radius:14px;padding:6px 6px 6px 12px;border:1.5px solid transparent}
+.setrow.on{border-color:var(--acc1)}
+.setpick{display:flex;align-items:center;gap:12px;text-align:left;min-height:46px}
+.radio{width:22px;height:22px;border-radius:50%;border:2px solid var(--mut);flex:none}
+.radio.grad{border-color:transparent}
+.setname{display:flex;flex-direction:column;min-width:0}
+.setname b{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

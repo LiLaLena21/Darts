@@ -43,6 +43,9 @@ const grad = (pid) => cGrad(pc(pid));
 // Spieler eines Spiels inkl. Gäste: [{ key, id?, name, color }]
 const lineup = (g) => g.settings?.lineup || g.players.map((id) => ({ key: id, id, name: nameOf(id), color: pc(id) }));
 const who = (g, key) => lineup(g).find((p) => p.key === key) || { key, name: '?', color: 'teal' };
+// aktives Dart-Set eines Spielers (nur wenn es noch existiert)
+const activeSet = (pid) => { const id = S.profiles.find((p) => p.id === pid)?.active_set; return id && (S.sets || []).some((x) => x.id === id) ? id : null; };
+const setName = (id) => { const x = (S.sets || []).find((y) => y.id === id); return x ? x.name + (x.weight ? ` · ${fmt(Number(x.weight), 0)} g` : '') : null; };
 const names = (g) => lineup(g).map((p) => p.name).join(', ');
 const nameOf = (pid) => S.profiles.find((p) => p.id === pid)?.name || '?';
 const opponent = () => S.profiles.find((p) => p.id !== S.me?.id) || null;
@@ -71,8 +74,8 @@ async function afterLogin(user) {
 
 async function refreshHome() {
   // Spielerliste jedes Mal neu laden, damit neu registrierte Spieler sofort auftauchen
-  const [profiles, running, last] = await Promise.all([db.profiles(), db.runningGames(S.me.id), db.lastMatch(S.me.id)]);
-  S.profiles = profiles; S.running = running; S.last = last[0] || null;
+  const [profiles, running, last, sets] = await Promise.all([db.profiles(), db.runningGames(S.me.id), db.lastMatch(S.me.id), db.sets()]);
+  S.profiles = profiles; S.sets = sets; S.me = profiles.find((p) => p.id === S.me.id) || S.me; S.running = running; S.last = last[0] || null;
   // Verlauf für die Kennzahlen auf der Startseite und in der Statistik
   db.history(S.me.id).then((h) => { S.hist = h; if (S.tab === 'start' || S.tab === 'stats') render(); }).catch(() => {});
 }
@@ -108,11 +111,12 @@ function render() {
   }
   if (!S.user || !S.me) { $app.innerHTML = authView(); return; }
   let v = '';
-  if (S.tab === 'start') v = startView();
+  if (S.profileOpen) v = profileView();
+  else if (S.tab === 'start') v = startView();
   else if (S.tab === 'play') v = S.game ? gameView() : setupView();
   else if (S.tab === 'train') v = S.train ? trainView() : trainListView();
   else v = statsView();
-  const inMatch = (S.tab === 'play' && S.game) || (S.tab === 'train' && S.train);
+  const inMatch = S.profileOpen || (S.tab === 'play' && S.game) || (S.tab === 'train' && S.train);
   $app.innerHTML = v + (inMatch ? '' : tabsView()) + (S.dlg ? dialogView() : '');
 }
 
@@ -172,7 +176,7 @@ function startView() {
   return `<div class="view">
     <div class="row"><div><div class="lbl">Hallo</div><div class="c h1">${esc(S.me.name)}</div></div>
       <div class="row" style="gap:12px"><div style="text-align:right"><div class="lbl">Ø 30 Tage</div><div class="c" style="font-size:28px">${fmt(s30.avg)}${delta}</div></div>
-      <button class="iconbtn" data-a="logout" aria-label="Abmelden">${ICON.out}</button></div></div>
+      <button class="iconbtn avatar ${grad(me)}" data-a="profile" aria-label="Profil">${esc(S.me.name.slice(0, 1).toUpperCase())}</button></div></div>
     ${run ? `<button class="card tap ${grad(me)}" style="text-align:left;padding:15px" data-a="resume" data-v="${run.id}"><div class="c" style="font-size:28px">Weiterspielen</div><div style="font-size:13px">${esc(names(run))}</div></button>`
       : `<button class="card tap ${grad(me)}" style="text-align:left;padding:15px" data-a="tab" data-v="play"><div class="c" style="font-size:28px">501 starten</div><div style="font-size:13px">${opp ? 'Mit ' + esc(opp.name) + ', Gästen oder allein' : 'Allein oder mit Gästen'}</div></button>`}
     ${duel}
@@ -183,6 +187,55 @@ function startView() {
       <div class="card"><div class="c" style="font-size:24px">${best ?? '–'}</div><div class="lbl">Höchster Checkout</div></div>
       <div class="card"><div class="c" style="font-size:24px">${trainWeek}</div><div class="lbl">Trainings diese Woche</div></div>
     </div>
+  </div>`;
+}
+
+/* ---------------- Profil ---------------- */
+
+// 3-Dart-Average pro Dart-Set: jede Aufnahme zählt für das Set ihres ersten Darts
+function setStats(pid) {
+  const res = {};
+  for (const g of S.hist || []) {
+    if (g.mode !== 'x01') continue;
+    const keys = L.lineupKeys(g);
+    if (!keys.includes(pid)) continue;
+    const st = L.replayX01(g.throws, keys, g.settings);
+    const byT = {};
+    st.log.filter((e) => e.player === pid).forEach((e) => (byT[e.turnIdx] ||= []).push(e));
+    for (const tt of Object.values(byT)) {
+      const k = tt[0].set_id || 'none';
+      res[k] ||= { p: 0, d: 0 };
+      res[k].d += tt.length;
+      if (!tt.some((e) => e.bust)) res[k].p += tt.reduce((a, e) => a + e.score, 0);
+    }
+  }
+  return res;
+}
+
+function profileView() {
+  const me = S.me.id;
+  const mine = (S.sets || []).filter((x) => x.owner === me);
+  const st = setStats(me);
+  const row = (x) => {
+    const v = st[x.id];
+    const on = S.me.active_set === x.id;
+    return `<div class="setrow ${on ? 'on' : ''}">
+      <button class="setpick" data-a="setActive" data-v="${x.id}"><span class="radio ${on ? grad(me) : ''}"></span>
+        <span class="setname"><b>${esc(x.name)}</b><span class="lbl">${x.weight ? fmt(Number(x.weight), 0) + ' g · ' : ''}${v ? `Ø ${fmt((v.p / v.d) * 3)} · ${v.d} Darts` : 'noch keine Würfe'}</span></span></button>
+      <button class="mini" data-a="setDel" data-v="${x.id}" aria-label="Set entfernen">✕</button></div>`;
+  };
+  const other = st.none ? `<div class="lbl" style="padding:4px 2px">Ohne Set: Ø ${fmt((st.none.p / st.none.d) * 3)} · ${st.none.d} Darts</div>` : '';
+  return `<div class="view">
+    <div class="row"><button class="iconbtn" data-a="profileClose" aria-label="Zurück">${ICON.left}</button><div class="c h2">Profil</div><span style="width:38px"></span></div>
+    <div class="card row" style="padding:14px"><div class="row" style="gap:12px"><span class="avatar big ${grad(me)}">${esc(S.me.name.slice(0, 1).toUpperCase())}</span><div class="c h1">${esc(S.me.name)}</div></div></div>
+    <div class="card"><div class="lbl" style="margin-bottom:8px">Farbe</div>
+      <div class="colors">${Object.entries(COLORS).map(([k, c]) => `<button class="sw ${cGrad(k)} ${pc(me) === k ? 'on' : ''}" data-a="myColor" data-v="${k}" aria-label="${c[3]}"></button>`).join('')}</div></div>
+    <div class="card grow" style="display:flex;flex-direction:column;gap:8px">
+      <div class="row"><span class="lbl">Meine Darts · das markierte Set wird beim Werfen gespeichert</span></div>
+      <div class="setlist">${mine.length ? mine.slice(0, 5).map(row).join('') : '<div class="empty">Lege dein erstes Dart-Set an, z. B. „Türkis 22 g“.</div>'}${other}</div>
+      ${mine.length < 5 ? '<button class="add" data-a="setDlg">+ Dart-Set hinzufügen</button>' : ''}
+    </div>
+    <button class="btn ghost" data-a="logout">Abmelden</button>
   </div>`;
 }
 
@@ -201,7 +254,7 @@ function setupView() {
     <div class="card" style="display:flex;flex-direction:column;gap:8px">
       <div class="lbl">Spieler in Wurfreihenfolge · ${lu.length} von 6</div>
       <div class="plist">${lu.map((p, i) => `<div class="prow">
-        <span class="dot ${cGrad(p.color)}"></span><span class="pname">${esc(p.name)}${p.id ? '' : ' <span class="lbl">Gast</span>'}</span>
+        <span class="dot ${cGrad(p.color)}"></span><span class="pname">${esc(p.name)}${p.id ? (setName(activeSet(p.id)) ? ` <span class="lbl">${esc(setName(activeSet(p.id)))}</span>` : '') : ' <span class="lbl">Gast</span>'}</span>
         ${i > 0 ? `<button class="mini" data-a="pUp" data-v="${i}" aria-label="Nach oben">↑</button>` : '<span class="mini"></span>'}
         ${p.key !== S.me.id ? `<button class="mini" data-a="pDel" data-v="${i}" aria-label="Entfernen">✕</button>` : '<span class="mini"></span>'}</div>`).join('')}</div>
       ${lu.length < 6 ? `<div class="adds">${free.map((p) => `<button class="add" data-a="pAdd" data-v="${p.id}">+ ${esc(p.name)}</button>`).join('')}<button class="add" data-a="guestDlg">+ Gast</button></div>` : ''}
@@ -542,6 +595,7 @@ async function throwX01(segment) {
   if (!t) return;
   const isReg = g.players.includes(st.current);
   t.player_id = isReg ? st.current : null;
+  t.set_id = isReg ? activeSet(st.current) : null;
   t.guest = isReg ? null : st.current;
   t.turn = st.turnIdx;
   t.dart = st.dart + 1;
@@ -576,6 +630,7 @@ async function throwTrain(segment) {
   const t = addDart(S.tThrows, g, segment);
   if (!t) return;
   t.player_id = S.me.id;
+  t.set_id = activeSet(S.me.id);
   t.turn = Math.floor(S.tThrows.length / 3);
   t.dart = (S.tThrows.length % 3) + 1;
   t.bust = false;
@@ -651,7 +706,7 @@ const actions = {
     catch (e) { S.authErr = 'Speichern fehlgeschlagen.'; }
     render();
   },
-  async logout() { closeGame(); S.train = null; S.setup.lineup = null; await db.signOut(); },
+  async logout() { closeGame(); S.train = null; S.profileOpen = false; S.setup.lineup = null; await db.signOut(); },
   async tab(v) {
     S.tab = v;
     if (v === 'stats' && !S.hist) loadHist();
@@ -711,6 +766,51 @@ const actions = {
     startGame({ ...g.settings, lineup: lu }, g.players);
   },
   closeGame() { closeGame(); S.tab = 'start'; refreshHome().then(render); render(); },
+  profile() { S.profileOpen = true; render(); },
+  profileClose() { S.profileOpen = false; render(); },
+  async myColor(v) {
+    S.me.color = v; const p = S.profiles.find((x) => x.id === S.me.id); if (p) p.color = v;
+    if (S.setup.lineup) S.setup.lineup.forEach((x) => { if (x.key === S.me.id) x.color = v; });
+    render();
+    await db.updateProfile(S.me.id, { color: v }).catch(() => flash('Farbe nicht gespeichert'));
+  },
+  async setActive(v) {
+    const val = S.me.active_set === v ? null : v;
+    S.me.active_set = val; const p = S.profiles.find((x) => x.id === S.me.id); if (p) p.active_set = val;
+    render();
+    await db.updateProfile(S.me.id, { active_set: val }).catch(() => flash('Nicht gespeichert'));
+  },
+  setDlg() {
+    S.dlg = { html: `<div class="c h2">Dart-Set hinzufügen</div>
+      <div class="field"><label class="lbl" for="sname">Name</label><input id="sname" maxlength="40" placeholder="Türkis Steel"></div>
+      <div class="field"><label class="lbl" for="sw">Gewicht in Gramm</label><input id="sw" type="number" inputmode="decimal" min="10" max="50" step="0.5" placeholder="22"></div>
+      <div class="err" id="serr"></div>
+      <button class="btn main" data-a="setAdd">Speichern</button><button class="btn ghost" data-a="dlgClose">Abbrechen</button>` };
+    render(); setTimeout(() => document.getElementById('sname')?.focus(), 50);
+  },
+  async setAdd() {
+    const n = document.getElementById('sname').value.trim();
+    const w = parseFloat(String(document.getElementById('sw').value).replace(',', '.'));
+    if (!n) { document.getElementById('serr').textContent = 'Bitte einen Namen eingeben.'; return; }
+    if (!Number.isNaN(w) && (w < 10 || w > 50)) { document.getElementById('serr').textContent = 'Gewicht zwischen 10 und 50 g.'; return; }
+    try {
+      const x = await db.createSet(n, Number.isNaN(w) ? null : w);
+      S.sets = [...(S.sets || []), x];
+      S.dlg = null;
+      if (!S.me.active_set) await actions.setActive(x.id); else render();
+    } catch (e) { document.getElementById('serr').textContent = 'Speichern fehlgeschlagen.'; }
+  },
+  setDel(v) {
+    S.dlg = { html: `<div class="c h2">Set entfernen?</div><div class="lbl">Bisherige Würfe bleiben in der Statistik, das Set wird nur ausgeblendet.</div>
+      <button class="btn" data-a="setDelYes" data-v="${v}">Entfernen</button><button class="btn ghost" data-a="dlgClose">Abbrechen</button>` };
+    render();
+  },
+  async setDelYes(v) {
+    S.dlg = null;
+    if (S.me.active_set === v) await actions.setActive(v);
+    S.sets = (S.sets || []).filter((x) => x.id !== v); render();
+    await db.archiveSet(v).catch(() => flash('Nicht entfernt'));
+  },
   quickTrain(v) {
     if (S.busy) return;
     const r = trainResult(v);

@@ -15,8 +15,13 @@ export const db = {
   signUp: (email, password) => sb.auth.signUp({ email, password, options: { emailRedirectTo: location.href.split('#')[0] } }),
   signOut: () => sb.auth.signOut(),
 
-  profiles: async () => must(await sb.from('darts_profiles').select('id,name,color').order('created_at')),
+  profiles: async () => must(await sb.from('darts_profiles').select('id,name,color,active_set').order('created_at')),
   createProfile: async (id, name, color) => must(await sb.from('darts_profiles').insert({ id, name, color }).select().single()),
+
+  updateProfile: async (id, patch) => must(await sb.from('darts_profiles').update(patch).eq('id', id)),
+  sets: async () => must(await sb.from('darts_sets').select('*').eq('archived', false).order('created_at')),
+  createSet: async (name, weight) => must(await sb.from('darts_sets').insert({ name, weight }).select().single()),
+  archiveSet: async (id) => must(await sb.from('darts_sets').update({ archived: true }).eq('id', id)),
 
   createGame: async (g) => must(await sb.from('darts_games').insert(g).select().single()),
   updateGame: async (id, patch) => must(await sb.from('darts_games').update(patch).eq('id', id)),
@@ -33,7 +38,7 @@ export const db = {
 
   // Alle Spiele, an denen ich beteiligt bin, samt Würfen (für die Statistik)
   async history(me, sinceIso) {
-    let q = sb.from('darts_games').select('id,mode,settings,players,status,winner,created_at,finished_at,darts_throws(player_id,guest,seq,segment,mult,score)')
+    let q = sb.from('darts_games').select('id,mode,settings,players,status,winner,created_at,finished_at,darts_throws(player_id,guest,seq,segment,mult,score,set_id)')
       .contains('players', [me]).neq('status', 'aborted').order('created_at');
     if (sinceIso) q = q.gte('created_at', sinceIso);
     const rows = must(await q.limit(1000));
