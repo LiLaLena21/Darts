@@ -184,7 +184,8 @@ span.mini{background:none}
 .streak{display:flex;gap:5px;margin-top:6px}.streak i{width:22px;height:8px;border-radius:4px;background:currentColor;opacity:.25}.streak i.on{opacity:1}
 .bar.fat{height:14px;border-radius:7px}.bar.fat i{border-radius:7px}
 .dim{opacity:.45}
-.setbar{flex-wrap:nowrap;overflow:hidden;flex:none}
+.setbar{flex-wrap:wrap;flex:none;gap:6px}
+.setbar .pill{flex:none;max-width:48%;overflow:hidden;text-overflow:ellipsis}
 @media (max-height:740px){.tile .pill{display:none}.pb .last{display:none}}
 .pb .last{display:block}
 

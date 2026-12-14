@@ -509,7 +509,7 @@ function statsView() {
     else if (S.statTab === 'trend') body = statTrend(games);
     else body = statDuel(games);
   }
-  const setBar = sets.length && S.statTab !== 'duel' ? `<div class="pills setbar"><button class="pill ${!S.setFilter ? 'on' : ''}" data-a="setFilter" data-v="">Alle Darts</button>${sets.map((x) => `<button class="pill ${S.setFilter === x.id ? 'on' : ''}" data-a="setFilter" data-v="${x.id}">${esc(x.name)}${x.weight ? ' ' + fmt(Number(x.weight), 0) + ' g' : ''}</button>`).join('')}</div>` : '';
+  const setBar = sets.length && S.statTab !== 'duel' ? `<div class="pills setbar"><button class="pill ${!S.setFilter ? 'on' : ''}" data-a="setFilter" data-v="">Alle</button>${sets.map((x) => `<button class="pill ${S.setFilter === x.id ? 'on' : ''}" data-a="setFilter" data-v="${x.id}">${esc(x.name.split(' ')[0])}${x.weight ? ' ' + fmt(Number(x.weight), 0) + ' g' : ''}</button>`).join('')}</div>` : '';
   return `<div class="view v-stats">
     <div class="row"><div class="c h1">Statistik</div><div class="pills">
       <button class="pill ${S.range === '30' ? 'on' : ''}" data-a="range" data-v="30">30 Tage</button>
