@@ -589,10 +589,13 @@ function statHeat(games) {
     info = `<div class="grid2">
         <div class="card"><div class="lbl">Treffer ${t}</div><div class="c ${cls(me)}" style="font-size:30px">${pct(hit)}</div><div class="bar"><i style="width:${(hit || 0) * 100}%"></i></div></div>
         <div class="card"><div class="lbl">Triple ${t}</div><div class="c" style="font-size:30px">${pct(tr)}</div><div class="bar"><i style="width:${(tr || 0) * 100}%"></i></div></div></div>
-      <div class="card"><div class="lbl" style="margin-bottom:4px">Streuung neben der ${t}</div>
-        <div class="row" style="font-size:14px"><span><b class="c" style="font-size:24px">${pct(sl)}</b> links in die ${l}</span><span><b class="c" style="font-size:24px">${pct(sr)}</b> rechts in die ${r}</span></div>
-        <div class="spread"><i style="width:${(sl || 0) * 100}%;background:var(--warn)"></i><i style="width:${(hit || 0) * 100}%;background:var(--acc1)"></i><i style="width:${(sr || 0) * 100}%;background:var(--mut)"></i></div>
-        <div class="lbl" style="margin-top:4px">${hint}</div></div>`;
+      <div class="card"><div class="lbl" style="margin-bottom:6px">Wo deine Darts auf die ${t} landen</div>
+        <div class="nb">
+          <div class="nbc"><div class="nbn">${l}</div><div class="c">${pct(sl)}</div><div class="lbl">links</div></div>
+          <div class="nbc tgt" style="border-color:${col(me)}"><div class="nbn">${t}</div><div class="c ${cls(me)}">${pct(hit)}</div><div class="lbl">Ziel</div></div>
+          <div class="nbc"><div class="nbn">${r}</div><div class="c">${pct(sr)}</div><div class="lbl">rechts</div></div>
+        </div>
+        <div class="row" style="margin-top:6px"><span class="lbl">Woanders: ${pct(n ? 1 - (hit || 0) - (sl || 0) - (sr || 0) : null)}</span><span class="lbl">${hint}</span></div></div>`;
   } else if (S.heatTarget === '25') {
     const hit = share((x) => x.segment === 25), eye = share((x) => x.segment === 25 && x.mult === 2);
     info = `<div class="grid2">
