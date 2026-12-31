@@ -1237,7 +1237,10 @@ document.addEventListener('visibilitychange', async () => {
 function fitHeight() {
   // mehrere Messungen, weil iOS je nach Statusleiste und Version unterschiedlich meldet
   const probe = (css) => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;width:1px;visibility:hidden;pointer-events:none;' + css; document.body.appendChild(d); const h = d.getBoundingClientRect().height; d.remove(); return h; };
-  const vals = [window.innerHeight, document.documentElement.clientHeight, probe('top:0;bottom:0'), probe('top:0;height:100lvh')];
+  const installed = navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
+  // 100lvh nur in der installierten App, im Browser liegt der Bereich teils hinter der Safari-Leiste
+  const vals = [window.innerHeight, document.documentElement.clientHeight, probe('top:0;bottom:0')];
+  if (installed) vals.push(probe('top:0;height:100lvh'));
   if (window.visualViewport) vals.push(window.visualViewport.height);
   let h = Math.max(...vals.filter((v) => v > 0));
   if (screen.height) h = Math.min(h, Math.max(screen.height, screen.width));
