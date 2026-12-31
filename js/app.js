@@ -220,95 +220,14 @@ function startView() {
   const run = S.running.find((g) => g.mode === 'x01');
   const hist = S.hist || [];
   const s30 = L.x01Stats(filterRange(hist, 30), me), p30 = L.x01Stats(filterRange(hist, 30, 30), me);
-  const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-  const week = hist.filter((g) => new Date(g.created_at) >= monday && g.status === 'finished');
-  const gamesWeek = week.filter((g) => g.mode === 'x01').length;
-  const trainWeek = week.filter((g) => g.mode !== 'x01').length;
-  const best = L.x01Stats(hist, me).bestCheckout;
-    // Duell-Bilanz
-  let duel = '';
-  if (opp) {
-    const fin = hist.filter((g) => { const k = L.lineupKeys(g); return g.mode === 'x01' && g.status === 'finished' && k.length === 2 && k.includes(opp.id); });
-    const wins = (pid) => fin.filter((g) => L.replayX01(g.throws, L.lineupKeys(g), g.settings).winner === pid).length;
-    const a = wins(me), b = wins(opp.id), tot = a + b;
-    const last = S.last;
-    let lastTxt = 'Noch kein Match gespielt';
-    if (last) {
-      const st = L.replayX01((last.darts_throws || []).sort((x, y) => x.seq - y.seq), L.lineupKeys(last), last.settings);
-      const w = who(last, st.winner || last.winner);
-      const d = new Date(last.finished_at || last.created_at);
-      const day = d.toDateString() === new Date().toDateString() ? 'heute' : d.toLocaleDateString('de-DE');
-      const co = st.legWins.length ? st.log.filter((e) => e.player === w.key).pop() : null;
-      lastTxt = `Letztes Match ${day} · ${esc(w.name)} gewinnt${co ? ' mit ' + L.label(co.segment, co.mult) : ''}`;
-    }
-    duel = `<div class="card">
-      <div class="row"><span class="c ${cls(me)}" style="font-size:22px">${esc(S.me.name)} ${a}</span><span class="lbl">Duell</span><span class="c ${cls(opp.id)}" style="font-size:22px">${b} ${esc(opp.name)}</span></div>
-      <div class="duelbar">${tot ? `<i class="${grad(me)}" style="width:${(a / tot) * 100}%"></i><i class="${grad(opp.id)}" style="width:${(b / tot) * 100}%"></i>` : '<i style="width:100%;background:var(--card2)"></i>'}</div>
-      <div class="lbl">${lastTxt}</div></div>`;
-  }
-  const delta = s30.avg != null && p30.avg != null ? `<span class="${s30.avg >= p30.avg ? 'up' : 'down'}" style="font-size:16px"> ${s30.avg >= p30.avg ? '▲' : '▼'} ${fmt(Math.abs(s30.avg - p30.avg))}</span>` : '';
-  return `<div class="view v-start">
+  const delta = s30.avg != null && p30.avg != null ? `<span class="${s30.avg >= p30.avg ? 'up' : 'down'}" style="font-size:14px"> ${s30.avg >= p30.avg ? '▲' : '▼'} ${fmt(Math.abs(s30.avg - p30.avg))}</span>` : '';
+  return `<div class="view v-start v-path">
     <div class="row"><div><div class="lbl">Hallo</div><div class="c h1">${esc(S.me.name)}</div></div>
-      <div class="row" style="gap:12px"><div style="text-align:right"><div class="lbl">Ø 30 Tage</div><div class="c" style="font-size:28px">${fmt(s30.avg)}${delta}</div></div>
+      <div class="row" style="gap:12px"><div style="text-align:right"><div class="lbl">Ø 30 Tage</div><div class="c" style="font-size:24px">${fmt(s30.avg)}${delta}</div></div>
       <button class="iconbtn avatar ${grad(me)}" data-a="profile" aria-label="Profil">${esc(S.me.name.slice(0, 1).toUpperCase())}</button></div></div>
-    ${run ? `<button class="card tap ${grad(me)}" style="text-align:left;padding:15px" data-a="resume" data-v="${run.id}"><div class="c" style="font-size:28px">Weiterspielen</div><div style="font-size:13px">${esc(names(run))}</div></button>`
-      : `<button class="card tap ${grad(me)}" style="text-align:left;padding:15px" data-a="tab" data-v="play"><div class="c" style="font-size:28px">501 starten</div><div style="font-size:13px">${opp ? 'Mit ' + esc(opp.name) + ', Gästen oder allein' : 'Allein oder mit Gästen'}</div></button>`}
-    ${duel}
-    <div class="tiles">${Object.keys(L.TRAININGS).map((k) => trainTile(k, 'quickTrain')).join('')}</div>
-    <div class="mini3">
-      <div class="card"><div class="c" style="font-size:24px">${gamesWeek}</div><div class="lbl">Spiele diese Woche</div></div>
-      <div class="card"><div class="c" style="font-size:24px">${best ?? '–'}</div><div class="lbl">Höchster Checkout</div></div>
-      <div class="card"><div class="c" style="font-size:24px">${trainWeek}</div><div class="lbl">Trainings diese Woche</div></div>
-    </div>
-  </div>`;
-}
-
-/* ---------------- Profil ---------------- */
-
-// 3-Dart-Average pro Dart-Set: jede Aufnahme zählt für das Set ihres ersten Darts
-function setStats(pid) {
-  const res = {};
-  for (const g of S.hist || []) {
-    if (g.mode !== 'x01') continue;
-    const keys = L.lineupKeys(g);
-    if (!keys.includes(pid)) continue;
-    const st = L.replayX01(g.throws, keys, g.settings);
-    const byT = {};
-    st.log.filter((e) => e.player === pid).forEach((e) => (byT[e.turnIdx] ||= []).push(e));
-    for (const tt of Object.values(byT)) {
-      const k = tt[0].set_id || 'none';
-      res[k] ||= { p: 0, d: 0 };
-      res[k].d += tt.length;
-      if (!tt.some((e) => e.bust)) res[k].p += tt.reduce((a, e) => a + e.score, 0);
-    }
-  }
-  return res;
-}
-
-function profileView() {
-  const me = S.me.id;
-  const mine = (S.sets || []).filter((x) => x.owner === me);
-  const st = setStats(me);
-  const row = (x) => {
-    const v = st[x.id];
-    const on = S.me.active_set === x.id;
-    return `<div class="setrow ${on ? 'on' : ''}">
-      <button class="setpick" data-a="setActive" data-v="${x.id}"><span class="radio ${on ? grad(me) : ''}"></span>
-        <span class="setname"><b>${esc(x.name)}</b><span class="lbl">${x.weight ? fmt(Number(x.weight), 0) + ' g · ' : ''}${v ? `Ø ${fmt((v.p / v.d) * 3)} · ${v.d} Darts` : 'noch keine Würfe'}</span></span></button>
-      <button class="mini" data-a="setDel" data-v="${x.id}" aria-label="Set entfernen">✕</button></div>`;
-  };
-  const other = st.none ? `<div class="lbl" style="padding:4px 2px">Ohne Set: Ø ${fmt((st.none.p / st.none.d) * 3)} · ${st.none.d} Darts</div>` : '';
-  return `<div class="view v-profile">
-    <div class="row"><button class="iconbtn" data-a="profileClose" aria-label="Zurück">${ICON.left}</button><div class="c h2">Profil</div><span style="width:38px"></span></div>
-    <div class="card row" style="padding:14px"><div class="row" style="gap:12px"><span class="avatar big ${grad(me)}">${esc(S.me.name.slice(0, 1).toUpperCase())}</span><div class="c h1">${esc(S.me.name)}</div></div></div>
-    <div class="card"><div class="lbl" style="margin-bottom:8px">Farbe</div>
-      <div class="colors">${Object.entries(COLORS).map(([k, c]) => `<button class="sw ${cGrad(k)} ${pc(me) === k ? 'on' : ''}" data-a="myColor" data-v="${k}" aria-label="${c[3]}"></button>`).join('')}</div></div>
-    <div class="card grow" style="display:flex;flex-direction:column;gap:8px">
-      <div class="row"><span class="lbl">Meine Darts · das markierte Set wird beim Werfen gespeichert</span></div>
-      <div class="setlist">${mine.length ? mine.slice(0, 5).map(row).join('') : '<div class="empty">Lege dein erstes Dart-Set an, z. B. „Türkis 22 g“.</div>'}${other}</div>
-      ${mine.length < 5 ? '<button class="add" data-a="setDlg">+ Dart-Set hinzufügen</button>' : ''}
-    </div>
-    <button class="btn ghost" data-a="logout">Abmelden</button>
+    ${run ? `<button class="matchbtn tap" data-a="resume" data-v="${run.id}"><span><span class="c">Match weiterspielen</span><span class="lbl">${esc(names(run))}</span></span><span class="c ${cls(me)}">▶</span></button>`
+      : `<button class="matchbtn tap" data-a="tab" data-v="play"><span><span class="c">Match starten</span><span class="lbl">${opp ? 'Mit ' + esc(opp.name) + ', Gästen oder allein' : 'Allein oder mit Gästen'}</span></span><span class="c ${cls(me)}">▶</span></button>`}
+    ${pathBody()}
   </div>`;
 }
 
@@ -454,9 +373,9 @@ function trainSubTabs() {
   return `<div class="sub"><button class="${S.trainSub !== 'ex' ? 'on' : ''}" data-a="trainSub" data-v="path">Pfad</button><button class="${S.trainSub === 'ex' ? 'on' : ''}" data-a="trainSub" data-v="ex">Übungen</button></div>`;
 }
 
-function pathView() {
+function pathBody() {
   const me = S.me.id;
-  if (!S.hist) return `<div class="view v-path"><div class="c h1">Training</div>${trainSubTabs()}<div class="empty">Lade deinen Fortschritt…</div></div>`;
+  if (!S.hist) return '<div class="empty grow">Lade deinen Fortschritt…</div>';
   const { best, current } = pathProgress();
   const page = S.pathPage ?? Math.floor((current - 1) / 10);
   const from = page * 10 + 1;
@@ -468,9 +387,7 @@ function pathView() {
   const xs = [24, 50, 76, 50];
   const pts = nodes.map((n, i) => ({ n, x: xs[i % 4], y: 94 - i * (88 / 9) }));
   const pageCh = LV.chapterOf(from);
-  return `<div class="view v-path">
-    <div class="c h1">Training</div>
-    ${trainSubTabs()}
+  return `
     <div class="chap ${grad(me)}"><div><div class="hl">Kapitel ${ch} von ${LV.CHAPTERS.length}</div><div class="c" style="font-size:26px">${LV.CHAPTERS[ch - 1]}</div>
       <div style="font-size:13px">Level ${current} von ${LV.LEVELS} · Fokus ${LV.focusName(ch - 1)}</div></div><div class="c" style="font-size:36px">${current}</div></div>
     ${run ? `<button class="card row tap" data-a="resumeTrain" data-v="${run.id}"><div style="text-align:left"><div class="lbl">Angefangen</div><div style="font-weight:600">${trainName(run)} weiterspielen</div></div><span class="pill on">Weiter</span></button>`
@@ -485,8 +402,7 @@ function pathView() {
       <button class="pill" data-a="pathPage" data-v="${page - 1}" ${page <= 0 ? 'style="visibility:hidden"' : ''}>‹ zurück</button>
       <span class="lbl" style="text-align:center">${LV.CHAPTERS[pageCh - 1]} · Level ${from} bis ${Math.min(from + 9, LV.LEVELS)}</span>
       <button class="pill" data-a="pathPage" data-v="${page + 1}" ${from + 10 > LV.LEVELS ? 'style="visibility:hidden"' : ''}>weiter ›</button>
-    </div>
-  </div>`;
+    </div>`;
 }
 
 function levelDialog(n, daily) {
@@ -540,7 +456,6 @@ function levelView() {
 }
 
 function trainListView() {
-  if (S.trainSub !== 'ex') return pathView();
   const me = S.me.id;
   const rec = recommended();
   const { streak, last7 } = trainDays();
@@ -554,7 +469,6 @@ function trainListView() {
   const avg = L.x01Stats(S.hist || [], me).avg;
   return `<div class="view v-tlist">
     <div class="row"><div class="c h1">Training</div><span class="pill">${avg != null && avg >= 45 ? 'Fortgeschritten' : 'Einsteiger'}</span></div>
-    ${trainSubTabs()}
     ${run ? `<button class="hero ${grad(me)} tap" data-a="resumeTrain" data-v="${run.id}"><div><div class="hl">Angefangen</div><div class="c" style="font-size:28px">${trainName(run)}</div><div style="font-size:13px">Weitermachen, wo du aufgehört hast</div></div><div class="c" style="font-size:40px">▶</div></button>`
       : `<button class="hero ${grad(me)} tap" data-a="trainDlg" data-v="${rec}"><div><div class="hl">Empfohlen für heute</div><div class="c" style="font-size:28px">${rec === 'score20' ? 'Scoring auf die 20' : L.TRAININGS[rec].name}</div>
         <div style="font-size:13px">${streak ? `${streak} ${streak === 1 ? 'Tag' : 'Tage'} in Folge trainiert` : 'Starte heute deine Serie'}</div>
@@ -1199,10 +1113,11 @@ const actions = {
     queue = queue.then(() => db.updateGame(g.id, { status: 'finished', finished_at: new Date().toISOString() }).catch(() => {}));
     S.running = S.running.filter((x) => x.id !== g.id);
     if (S.hist) S.hist = [...S.hist.filter((x) => x.id !== g.id), { ...g, status: 'finished', throws: S.tThrows.map((x) => ({ ...x, player_id: S.me.id })) }];
+    if (isLevel(g.mode)) S.tab = 'start';
     S.train = null; S.tThrows = []; S.dlg = null; render();
   },
   trainAgain() { const g = S.train; S.train = null; startTrain(g.mode, g.settings); },
-  closeTrain() { S.train = null; S.tThrows = []; S.dlg = null; render(); },
+  closeTrain() { if (S.train && isLevel(S.train.mode)) S.tab = 'start'; S.train = null; S.tThrows = []; S.dlg = null; render(); },
   range(v) { S.range = v; render(); },
   stab(v) { S.statTab = v; render(); },
   heat(v) { S.heatTarget = v; render(); },

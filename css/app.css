@@ -206,11 +206,11 @@ span.mini{background:none}
   .v-game>.play,.v-train>.play{grid-column:1;grid-row:3}
   .v-game>.keys,.v-train>.keys{grid-column:2;grid-row:2/4;grid-template-rows:repeat(4,minmax(0,1fr));height:100%}
   .v-game .key,.v-train .key{height:auto;font-size:clamp(20px,3.4dvh,30px)}
-  .v-start,.v-tlist{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);column-gap:22px}
+  .v-tlist{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);column-gap:22px}
   .v-start{grid-template-rows:auto auto auto minmax(0,1fr) auto}
   .v-tlist{grid-template-rows:auto auto minmax(0,1fr) auto}
   .v-start>*,.v-tlist>*{grid-column:1}
-  .v-start>.tiles,.v-tlist>.tiles{grid-column:2;grid-row:1/-1;height:100%}
+  .v-tlist>.tiles{grid-column:2;grid-row:1/-1;height:100%}
   .v-start>.mini3{grid-row:-2}
   .v-tlist>.card.row{grid-row:-2}
   .v-stats .duelheat{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
@@ -294,3 +294,9 @@ span.mini{background:none}
 .stars{color:#ffd84a;letter-spacing:2px}.stars.big{font-size:34px;text-align:center}
 .node.done.grad{background:linear-gradient(135deg,var(--c1),var(--c2));color:var(--ci)}
 @media (max-height:700px){.node .st{display:none}}
+
+/* Match-Button auf der Startseite */
+.matchbtn{display:flex;justify-content:space-between;align-items:center;width:100%;flex:none;text-align:left;border:1.5px solid var(--acc1);border-radius:16px;padding:10px 14px;background:var(--card)}
+.matchbtn>span:first-child{display:flex;flex-direction:column}
+.matchbtn .c{font-size:22px}
+.matchbtn>.c{font-size:30px}
