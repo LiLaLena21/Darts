@@ -1125,11 +1125,22 @@ const actions = {
   setFilter(v) { S.setFilter = v || null; render(); },
 };
 
+// Fehler anzeigen und zur Analyse in der Datenbank ablegen
+const APP_VERSION = 'v22';
+function reportError(err, action) {
+  console.error(err);
+  const msg = String((err && err.message) || err).slice(0, 300);
+  flash('Fehler: ' + msg);
+  try { sb.from('darts_errors').insert({ action: action || null, msg, stack: String((err && err.stack) || '').slice(0, 2000), ua: navigator.userAgent, version: APP_VERSION }).then(() => {}); } catch (e) { /* egal */ }
+}
+window.addEventListener('error', (e) => reportError(e.error || e.message, 'window'));
+window.addEventListener('unhandledrejection', (e) => reportError(e.reason, 'promise'));
+
 $app.addEventListener('click', (e) => {
   const el = e.target.closest('[data-a]');
   if (!el) return;
   const fn = actions[el.dataset.a];
-  if (fn) Promise.resolve(fn(el.dataset.v, el)).catch((err) => { console.error(err); flash('Da ist etwas schiefgelaufen'); });
+  if (fn) Promise.resolve().then(() => fn(el.dataset.v, el)).catch((err) => reportError(err, el.dataset.a));
 });
 $app.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
