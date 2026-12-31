@@ -231,6 +231,55 @@ function startView() {
   </div>`;
 }
 
+/* ---------------- Profil ---------------- */
+
+// 3-Dart-Average pro Dart-Set: jede Aufnahme zählt für das Set ihres ersten Darts
+function setStats(pid) {
+  const res = {};
+  for (const g of S.hist || []) {
+    if (g.mode !== 'x01') continue;
+    const keys = L.lineupKeys(g);
+    if (!keys.includes(pid)) continue;
+    const st = L.replayX01(g.throws, keys, g.settings);
+    const byT = {};
+    st.log.filter((e) => e.player === pid).forEach((e) => (byT[e.turnIdx] ||= []).push(e));
+    for (const tt of Object.values(byT)) {
+      const k = tt[0].set_id || 'none';
+      res[k] ||= { p: 0, d: 0 };
+      res[k].d += tt.length;
+      if (!tt.some((e) => e.bust)) res[k].p += tt.reduce((a, e) => a + e.score, 0);
+    }
+  }
+  return res;
+}
+
+function profileView() {
+  const me = S.me.id;
+  const mine = (S.sets || []).filter((x) => x.owner === me);
+  const st = setStats(me);
+  const row = (x) => {
+    const v = st[x.id];
+    const on = S.me.active_set === x.id;
+    return `<div class="setrow ${on ? 'on' : ''}">
+      <button class="setpick" data-a="setActive" data-v="${x.id}"><span class="radio ${on ? grad(me) : ''}"></span>
+        <span class="setname"><b>${esc(x.name)}</b><span class="lbl">${x.weight ? fmt(Number(x.weight), 0) + ' g · ' : ''}${v ? `Ø ${fmt((v.p / v.d) * 3)} · ${v.d} Darts` : 'noch keine Würfe'}</span></span></button>
+      <button class="mini" data-a="setDel" data-v="${x.id}" aria-label="Set entfernen">✕</button></div>`;
+  };
+  const other = st.none ? `<div class="lbl" style="padding:4px 2px">Ohne Set: Ø ${fmt((st.none.p / st.none.d) * 3)} · ${st.none.d} Darts</div>` : '';
+  return `<div class="view v-profile">
+    <div class="row"><button class="iconbtn" data-a="profileClose" aria-label="Zurück">${ICON.left}</button><div class="c h2">Profil</div><span style="width:38px"></span></div>
+    <div class="card row" style="padding:14px"><div class="row" style="gap:12px"><span class="avatar big ${grad(me)}">${esc(S.me.name.slice(0, 1).toUpperCase())}</span><div class="c h1">${esc(S.me.name)}</div></div></div>
+    <div class="card"><div class="lbl" style="margin-bottom:8px">Farbe</div>
+      <div class="colors">${Object.entries(COLORS).map(([k, c]) => `<button class="sw ${cGrad(k)} ${pc(me) === k ? 'on' : ''}" data-a="myColor" data-v="${k}" aria-label="${c[3]}"></button>`).join('')}</div></div>
+    <div class="card grow" style="display:flex;flex-direction:column;gap:8px">
+      <div class="row"><span class="lbl">Meine Darts · das markierte Set wird beim Werfen gespeichert</span></div>
+      <div class="setlist">${mine.length ? mine.slice(0, 5).map(row).join('') : '<div class="empty">Lege dein erstes Dart-Set an, z. B. „Türkis 22 g“.</div>'}${other}</div>
+      ${mine.length < 5 ? '<button class="add" data-a="setDlg">+ Dart-Set hinzufügen</button>' : ''}
+    </div>
+    <button class="btn ghost" data-a="logout">Abmelden</button>
+  </div>`;
+}
+
 /* ---------------- Spiel-Setup ---------------- */
 
 function setupView() {
@@ -1126,7 +1175,7 @@ const actions = {
 };
 
 // Fehler anzeigen und zur Analyse in der Datenbank ablegen
-const APP_VERSION = 'v22';
+const APP_VERSION = 'v23';
 function reportError(err, action) {
   console.error(err);
   const msg = String((err && err.message) || err).slice(0, 300);
