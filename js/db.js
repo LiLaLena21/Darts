@@ -41,7 +41,7 @@ export const db = {
     let q = sb.from('darts_games').select('id,mode,settings,players,status,winner,created_at,finished_at,darts_throws(player_id,guest,seq,segment,mult,score,set_id)')
       .contains('players', [me]).neq('status', 'aborted').order('created_at');
     if (sinceIso) q = q.gte('created_at', sinceIso);
-    const rows = must(await q.limit(1000));
+    const rows = must(await q.limit(3000));
     return rows.map((g) => ({ ...g, throws: (g.darts_throws || []).sort((a, b) => a.seq - b.seq) }));
   },
 

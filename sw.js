@@ -1,9 +1,9 @@
 // Service Worker: hält die App-Dateien offline bereit. Daten kommen immer live von Supabase.
 // Bei jeder Änderung an den App-Dateien VERSION hochzählen, damit die Handys das Update laden.
-const VERSION = 'darts-v18';
+const VERSION = 'darts-v19';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/app.js', './js/logic.js', './js/board.js', './js/db.js',
+  './js/app.js', './js/logic.js', './js/board.js', './js/db.js', './js/levels.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 

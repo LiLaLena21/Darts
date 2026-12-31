@@ -1,6 +1,7 @@
 import { db, sb } from './db.js';
 import * as L from './logic.js';
 import { boardSVG, heatSVG, lineSVG, miniSVG } from './board.js';
+import * as LV from './levels.js';
 
 const $app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -130,6 +131,40 @@ function tabsView() {
 
 /* ---------------- Start ---------------- */
 
+// Auswertung für alle Trainingsarten, Level und Tages-Challenge eingeschlossen
+const isLevel = (mode) => mode === 'level' || mode === 'daily';
+function replay(mode, throws, settings = {}) {
+  if (isLevel(mode)) { const r = LV.evalLevel(settings.def, throws); return { ...r, darts: r.used, log: throws }; }
+  return L.replayTraining(mode, throws, settings);
+}
+const trainName = (g) => (g.mode === 'level' ? 'Level ' + g.settings.level : g.mode === 'daily' ? 'Tages-Challenge' : g.mode === 'score20' ? 'Scoring ' + tName(g.settings.target || 20) : L.TRAININGS[g.mode].name);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+// Fortschritt im Pfad: höchstes geschafftes Level und beste Sterne je Level
+function pathProgress() {
+  const best = {}; let max = 0;
+  for (const g of S.hist || []) {
+    if (g.mode !== 'level' || g.players[0] !== S.me.id || g.status !== 'finished') continue;
+    const r = LV.evalLevel(g.settings.def, g.throws);
+    if (r.passed) { const n = g.settings.level; best[n] = Math.max(best[n] || 0, r.stars); max = Math.max(max, n); }
+  }
+  return { best, current: Math.min(LV.LEVELS, max + 1) };
+}
+
+function dailyState() {
+  const mine = (S.hist || []).filter((g) => g.mode === 'daily' && g.players[0] === S.me.id && g.status === 'finished');
+  const days = new Set(mine.map((g) => g.settings.daily));
+  const done = mine.filter((g) => g.settings.daily === today());
+  const passed = done.some((g) => LV.evalLevel(g.settings.def, g.throws).passed);
+  let streak = 0; const d = new Date();
+  const key = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  if (!days.has(key(d))) d.setDate(d.getDate() - 1);
+  while (days.has(key(d))) { streak++; d.setDate(d.getDate() - 1); }
+  return { tried: done.length > 0, passed, streak };
+}
+
+const stars = (k, max = 3) => '★'.repeat(k) + '☆'.repeat(max - k);
+
 const TRAIN_DEFAULTS = { atc: {}, score20: { target: 20, rounds: 10 }, c121: { darts: 12 }, doubles: {} };
 
 // Abgeschlossene Trainings eines Modus von mir, älteste zuerst
@@ -138,7 +173,7 @@ const myTrainings = (mode) => (S.hist || []).filter((x) => x.mode === mode && x.
 function trainResult(mode) {
   const g = myTrainings(mode).pop();
   if (!g) return { text: 'Noch nicht gespielt', settings: null, date: null };
-  const r = L.replayTraining(mode, g.throws, g.settings);
+  const r = replay(mode, g.throws, g.settings);
   let text = '';
   if (mode === 'atc' || mode === 'doubles') text = r.done ? `Zuletzt ${r.darts} Darts` : `Zuletzt ${pct(r.rate)} Treffer`;
   else if (mode === 'score20') text = `Zuletzt ${r.points} Pkt. auf ${tName(r.target)}`;
@@ -147,7 +182,7 @@ function trainResult(mode) {
 }
 
 function trainBest(mode) {
-  const rs = myTrainings(mode).map((g) => L.replayTraining(mode, g.throws, g.settings));
+  const rs = myTrainings(mode).map((g) => replay(mode, g.throws, g.settings));
   if (mode === 'atc' || mode === 'doubles') { const d = rs.filter((r) => r.done).map((r) => r.darts); return d.length ? `${Math.min(...d)} Darts` : '–'; }
   if (mode === 'score20') { const d = rs.filter((r) => r.done).map((r) => r.points); return d.length ? `${Math.max(...d)} Pkt.` : '–'; }
   const d = rs.map((r) => r.best).filter(Boolean); return d.length ? `Ziel ${Math.max(...d)}` : '–';
@@ -415,7 +450,97 @@ function gameView() {
 
 /* ---------------- Training ---------------- */
 
+function trainSubTabs() {
+  return `<div class="sub"><button class="${S.trainSub !== 'ex' ? 'on' : ''}" data-a="trainSub" data-v="path">Pfad</button><button class="${S.trainSub === 'ex' ? 'on' : ''}" data-a="trainSub" data-v="ex">Übungen</button></div>`;
+}
+
+function pathView() {
+  const me = S.me.id;
+  if (!S.hist) return `<div class="view v-path"><div class="c h1">Training</div>${trainSubTabs()}<div class="empty">Lade deinen Fortschritt…</div></div>`;
+  const { best, current } = pathProgress();
+  const page = S.pathPage ?? Math.floor((current - 1) / 10);
+  const from = page * 10 + 1;
+  const ch = LV.chapterOf(current);
+  const daily = dailyState();
+  const dl = LV.dailyLevel(today(), current);
+  const run = S.running.find((g) => isLevel(g.mode));
+  const nodes = Array.from({ length: 10 }, (_, i) => from + i).filter((n) => n <= LV.LEVELS);
+  const xs = [24, 50, 76, 50];
+  const pts = nodes.map((n, i) => ({ n, x: xs[i % 4], y: 94 - i * (88 / 9) }));
+  const pageCh = LV.chapterOf(from);
+  return `<div class="view v-path">
+    <div class="c h1">Training</div>
+    ${trainSubTabs()}
+    <div class="chap ${grad(me)}"><div><div class="hl">Kapitel ${ch} von ${LV.CHAPTERS.length}</div><div class="c" style="font-size:26px">${LV.CHAPTERS[ch - 1]}</div>
+      <div style="font-size:13px">Level ${current} von ${LV.LEVELS} · Fokus ${LV.focusName(ch - 1)}</div></div><div class="c" style="font-size:36px">${current}</div></div>
+    ${run ? `<button class="card row tap" data-a="resumeTrain" data-v="${run.id}"><div style="text-align:left"><div class="lbl">Angefangen</div><div style="font-weight:600">${trainName(run)} weiterspielen</div></div><span class="pill on">Weiter</span></button>`
+      : `<button class="card row tap" data-a="dailyDlg"><div style="text-align:left;min-width:0"><div class="lbl">Tages-Challenge · ${daily.streak ? daily.streak + (daily.streak === 1 ? ' Tag' : ' Tage') + ' Serie' : 'starte deine Serie'}</div>
+        <div style="font-weight:600">${daily.passed ? 'Heute geschafft ✓' : esc(LV.levelText(dl).title)}</div></div><span class="pill ${daily.passed ? '' : 'on'}">${daily.passed ? 'Nochmal' : 'Los'}</span></button>`}
+    <div class="path">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts.map((p) => p.x + ',' + p.y).join(' ')}" fill="none" stroke="var(--line)" stroke-linecap="round" vector-effect="non-scaling-stroke" style="stroke-width:5px;stroke-dasharray:1 11"/></svg>
+      ${pts.map((p) => { const st = best[p.n]; const cls2 = p.n === current ? 'cur' : st ? 'done ' + grad(me) : p.n < current ? 'done ' + grad(me) : 'locked';
+        return `<button class="node ${cls2}" style="left:${p.x}%;top:${p.y}%" data-a="levelDlg" data-v="${p.n}" aria-label="Level ${p.n}">${p.n}${st ? `<span class="st">${'★'.repeat(st)}</span>` : ''}</button>`; }).join('')}
+    </div>
+    <div class="nav">
+      <button class="pill" data-a="pathPage" data-v="${page - 1}" ${page <= 0 ? 'style="visibility:hidden"' : ''}>‹ zurück</button>
+      <span class="lbl" style="text-align:center">${LV.CHAPTERS[pageCh - 1]} · Level ${from} bis ${Math.min(from + 9, LV.LEVELS)}</span>
+      <button class="pill" data-a="pathPage" data-v="${page + 1}" ${from + 10 > LV.LEVELS ? 'style="visibility:hidden"' : ''}>weiter ›</button>
+    </div>
+  </div>`;
+}
+
+function levelDialog(n, daily) {
+  const { best, current } = pathProgress();
+  const lv = daily ? LV.dailyLevel(today(), current) : LV.makeLevel(n);
+  const t = LV.levelText(lv);
+  if (!daily && n > current) {
+    return `<div class="c h2">Level ${n}</div><div class="lbl" style="font-size:14px">Noch gesperrt. Schaffe zuerst Level ${current}.</div>
+      <div class="card" style="text-align:center"><div class="lbl">Aufgabe</div><div style="font-weight:600">${esc(t.title)}</div><div class="lbl">${esc(t.sub)}</div></div>
+      <button class="btn ghost" data-a="dlgClose">Schließen</button>`;
+  }
+  return `<div class="row"><div class="c h2">${daily ? 'Tages-Challenge' : 'Level ' + n}</div><span class="pill">${daily ? 'Serie ' + dailyState().streak : LV.CHAPTERS[LV.chapterOf(n) - 1]}</span></div>
+    <div class="card" style="text-align:center"><div class="lbl">Aufgabe</div><div class="c" style="font-size:26px">${esc(t.title)}</div><div class="lbl">${esc(t.sub)}</div></div>
+    ${!daily && best[n] ? `<div class="lbl" style="text-align:center">Bisher: <span class="stars">${stars(best[n])}</span></div>` : '<div class="lbl" style="text-align:center">Für 3 Sterne brauchst du deutlich weniger Darts als erlaubt.</div>'}
+    <button class="btn main big" data-a="${daily ? 'startDaily' : 'startLevel'}" data-v="${n}">${daily ? 'Challenge starten' : 'Level starten'}</button>
+    <button class="btn ghost" data-a="dlgClose">Abbrechen</button>`;
+}
+
+function levelView() {
+  const g = S.train, lv = g.settings.def;
+  const r = LV.evalLevel(lv, S.tThrows);
+  const t = LV.levelText(lv);
+  const me = S.me.id;
+  const n = S.tThrows.length;
+  const recent = n ? S.tThrows.slice(-((n % 3) || 3)).map((x) => ({ ...x })) : [];
+  const target = LV.levelTarget(lv, r);
+  let prog = '';
+  if (r.need != null && lv.type !== 'score') {
+    prog = r.need <= 8 ? `<div class="goal">${Array.from({ length: r.need }, (_, i) => `<i class="${i < r.hits ? grad(me) : ''}"></i>`).join('')}</div>` : `<div class="c ${cls(me)}" style="font-size:34px">${r.hits} / ${r.need}</div>`;
+    if (lv.type === 'seq') prog += `<div class="lbl" style="margin-top:4px">${r.next ? 'Als Nächstes: ' + r.next : 'Geschafft'}</div>`;
+  } else if (lv.type === 'score') {
+    prog = `<div class="c ${cls(me)}" style="font-size:34px">${r.points}</div><div class="lbl">von ${lv.points} Punkten</div>`;
+  } else {
+    const co = L.checkout(r.rem, Math.min(3 - r.inTurn, r.left), true);
+    prog = `<div class="c ${cls(me)}" style="font-size:34px">${r.rem}</div><div class="lbl">${co ? co.map((d) => L.label(d.s, d.m)).join(' ') : 'kein Finish möglich'}</div>`;
+  }
+  const dots = recent.map((x) => ({ ...x, color: col(me), seed: x.seq || 1 }));
+  return `<div class="view v-train">
+    <div class="row ghead"><button class="iconbtn" data-a="endTrain" aria-label="Beenden">${ICON.x}</button>
+      <div class="c h2">${g.mode === 'daily' ? 'Tages-Challenge' : 'Level ' + g.settings.level}</div><button class="iconbtn" data-a="undoTrain" aria-label="Rückgängig">${ICON.undo}</button></div>
+    <div class="card" style="text-align:center"><div class="c" style="font-size:clamp(20px,3.2dvh,26px)">${esc(t.title)}</div><div class="lbl">${esc(t.sub)}</div></div>
+    <div class="grid2">
+      <div class="card"><div class="lbl">${lv.type === 'checkout' ? 'Rest' : lv.type === 'score' ? 'Punkte' : 'Treffer'}</div>${prog}</div>
+      <div class="card"><div class="lbl">Darts übrig</div><div class="c" style="font-size:34px">${r.left}</div><div class="bar"><i style="width:${(r.left / lv.darts) * 100}%"></i></div></div></div>
+    <div class="card play">
+      <div class="turnrow">${slots(recent)}</div>
+      <div class="boardbox">${boardSVG({ dots, highlight: target })}</div>
+    </div>
+    ${keypad(target ? target.segment : null)}
+  </div>`;
+}
+
 function trainListView() {
+  if (S.trainSub !== 'ex') return pathView();
   const me = S.me.id;
   const rec = recommended();
   const { streak, last7 } = trainDays();
@@ -425,11 +550,12 @@ function trainListView() {
   const wk = mineT.filter((g) => new Date(g.created_at) >= monday);
   const rate20 = (list) => { const t = list.filter((g) => g.mode === 'score20' && (g.settings.target || 20) === 20).flatMap((g) => g.throws); return t.length ? t.filter((x) => x.segment === 20).length / t.length : null; };
   const r1 = rate20(wk), r0 = rate20(mineT.filter((g) => { const d = new Date(g.created_at); return d >= prevMon && d < monday; }));
-  const run = S.running.find((g) => g.mode !== 'x01');
+  const run = S.running.find((g) => g.mode !== 'x01' && !isLevel(g.mode));
   const avg = L.x01Stats(S.hist || [], me).avg;
   return `<div class="view v-tlist">
     <div class="row"><div class="c h1">Training</div><span class="pill">${avg != null && avg >= 45 ? 'Fortgeschritten' : 'Einsteiger'}</span></div>
-    ${run ? `<button class="hero ${grad(me)} tap" data-a="resumeTrain" data-v="${run.id}"><div><div class="hl">Angefangen</div><div class="c" style="font-size:28px">${L.TRAININGS[run.mode].name}</div><div style="font-size:13px">Weitermachen, wo du aufgehört hast</div></div><div class="c" style="font-size:40px">▶</div></button>`
+    ${trainSubTabs()}
+    ${run ? `<button class="hero ${grad(me)} tap" data-a="resumeTrain" data-v="${run.id}"><div><div class="hl">Angefangen</div><div class="c" style="font-size:28px">${trainName(run)}</div><div style="font-size:13px">Weitermachen, wo du aufgehört hast</div></div><div class="c" style="font-size:40px">▶</div></button>`
       : `<button class="hero ${grad(me)} tap" data-a="trainDlg" data-v="${rec}"><div><div class="hl">Empfohlen für heute</div><div class="c" style="font-size:28px">${rec === 'score20' ? 'Scoring auf die 20' : L.TRAININGS[rec].name}</div>
         <div style="font-size:13px">${streak ? `${streak} ${streak === 1 ? 'Tag' : 'Tage'} in Folge trainiert` : 'Starte heute deine Serie'}</div>
         <div class="streak">${last7.map((x) => `<i class="${x ? 'on' : ''}"></i>`).join('')}</div></div><div class="c" style="font-size:40px">▶</div></button>`}
@@ -453,8 +579,9 @@ function trainDialog(k) {
 }
 
 function trainView() {
+  if (isLevel(S.train.mode)) return levelView();
   const g = S.train;
-  const r = L.replayTraining(g.mode, S.tThrows, g.settings);
+  const r = replay(g.mode, S.tThrows, g.settings);
   const t = L.TRAININGS[g.mode];
   const heat = heatSVG(L.heatCounts(S.tThrows), col(S.me.id));
   let info = '', target = null;
@@ -603,7 +730,7 @@ function statHeat(games) {
         <div class="card"><div class="lbl">Bullseye</div><div class="c" style="font-size:30px">${pct(eye)}</div><div class="bar"><i style="width:${(eye || 0) * 100}%"></i></div></div></div>
       <div class="card"><div class="lbl" style="margin-bottom:4px">Wohin die Darts sonst gehen</div>${bullSpread(th)}</div>`;
   } else if (S.heatTarget === 'd') {
-    const runs = trainingOf(games, 'doubles', me).map((g) => L.replayTraining('doubles', g.throws));
+    const runs = trainingOf(games, 'doubles', me).map((g) => replay('doubles', g.throws));
     const hits = runs.reduce((a, r) => a + r.hits, 0), darts = runs.reduce((a, r) => a + r.darts, 0);
     const byD = {}; th.filter((x) => x.mult === 2).forEach((x) => (byD[x.segment] = (byD[x.segment] || 0) + 1));
     const bestD = Object.entries(byD).sort((a, b) => b[1] - a[1])[0];
@@ -642,9 +769,9 @@ function recentList() {
       return `<div class="row"><span>${day(g.created_at)} · ${others.length ? (others.length === 1 ? 'gegen ' : 'mit ') + esc(others.join(', ')) : '501 allein'}</span>
         <span>${others.length ? (st.winner === me ? `<b class="${cls(me)}">Sieg</b>` : '<b class="down">Niederlage</b>') + ' · ' : ''}Ø ${fmt(s.avg)}</span></div>`;
     }
-    const r = L.replayTraining(g.mode, g.throws, g.settings);
-    const res = g.mode === 'score20' ? `${r.points} Pkt.` : g.mode === 'c121' ? `${r.success} von ${r.attempts}` : r.done ? `${r.darts} Darts` : pct(r.rate);
-    return `<div class="row"><span>${day(g.created_at)} · ${g.mode === 'score20' ? 'Scoring ' + tName(r.target) : L.TRAININGS[g.mode].name}</span><span>${res}</span></div>`;
+    const r = replay(g.mode, g.throws, g.settings);
+    const res = isLevel(g.mode) ? (r.passed ? stars(r.stars) : 'nicht geschafft') : g.mode === 'score20' ? `${r.points} Pkt.` : g.mode === 'c121' ? `${r.success} von ${r.attempts}` : r.done ? `${r.darts} Darts` : pct(r.rate);
+    return `<div class="row"><span>${day(g.created_at)} · ${trainName(g)}</span><span>${res}</span></div>`;
   }).join('') || '<div class="empty">Noch nichts gespielt.</div>';
 }
 
@@ -659,10 +786,10 @@ function statTrend(games) {
     const w = L.x01Stats(games, me, S.setFilter).weeks.filter((x) => x.co != null).slice(-12);
     vals = w.map((x) => x.co * 100); title = 'Checkout-Quote pro Woche'; labels = w.map((x) => x.week); unit = (v) => Math.round(v) + ' %';
   } else if (S.trend === 'atc') {
-    const r = trainingOf(games, 'atc').map((g) => ({ g, r: L.replayTraining('atc', g.throws) })).filter((x) => x.r.done).slice(-15);
+    const r = trainingOf(games, 'atc').map((g) => ({ g, r: replay('atc', g.throws) })).filter((x) => x.r.done).slice(-15);
     vals = r.map((x) => x.r.darts); title = 'Darts bis zum Bull'; labels = r.map((x) => x.g.created_at); better = 'low'; unit = (v) => Math.round(v);
   } else {
-    const r = trainingOf(games, 'score20').map((g) => ({ g, r: L.replayTraining('score20', g.throws, g.settings) })).filter((x) => x.r.done).slice(-15);
+    const r = trainingOf(games, 'score20').map((g) => ({ g, r: replay('score20', g.throws, g.settings) })).filter((x) => x.r.done).slice(-15);
     vals = r.map((x) => x.r.points); title = 'Punkte pro Scoring-Training'; labels = r.map((x) => x.g.created_at); unit = (v) => Math.round(v);
   }
   const lbl = (x) => (!x ? '' : x.includes('-W') ? 'KW ' + x.slice(6) : new Date(x).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' }));
@@ -817,7 +944,7 @@ async function undoX01() {
 
 async function throwTrain(segment) {
   const g = S.train;
-  const r = L.replayTraining(g.mode, S.tThrows, g.settings);
+  const r = replay(g.mode, S.tThrows, g.settings);
   if (r.done) return;
   const t = addDart(S.tThrows, g, segment);
   if (!t) return;
@@ -827,7 +954,7 @@ async function throwTrain(segment) {
   t.dart = (S.tThrows.length % 3) + 1;
   t.bust = false;
   S.tThrows = [...S.tThrows, { ...t, id: null }];
-  const r2 = L.replayTraining(g.mode, S.tThrows, g.settings);
+  const r2 = replay(g.mode, S.tThrows, g.settings);
   if (r2.done) finishTrain(r2);
   render();
   queue = queue.then(async () => {
@@ -839,7 +966,18 @@ async function throwTrain(segment) {
 function finishTrain(r) {
   const g = S.train;
   queue = queue.then(() => db.updateGame(g.id, { status: 'finished', finished_at: new Date().toISOString() }).catch(() => {}));
-  S.hist = null;
+  S.running = S.running.filter((x) => x.id !== g.id);
+  // Ergebnis sofort in den Verlauf übernehmen, damit Pfad und Statistik stimmen
+  if (S.hist) S.hist = [...S.hist.filter((x) => x.id !== g.id), { ...g, status: 'finished', throws: S.tThrows.map((x) => ({ ...x, player_id: S.me.id })) }];
+  if (isLevel(g.mode)) {
+    const daily = g.mode === 'daily';
+    const head = r.passed ? `<div class="c h1 ${cls(S.me.id)}">${daily ? 'Challenge geschafft' : 'Level ' + g.settings.level + ' geschafft'}</div><div class="stars big">${stars(r.stars)}</div>`
+      : `<div class="c h1">Nicht geschafft</div><div class="lbl" style="font-size:14px">${esc(LV.levelText(g.settings.def).title)}. Probier es gleich nochmal.</div>`;
+    const btns = r.passed && !daily && g.settings.level < LV.LEVELS ? `<button class="btn main big" data-a="levelNext">Nächstes Level</button><button class="btn" data-a="trainAgain">Nochmal für mehr Sterne</button>`
+      : `<button class="btn main big" data-a="trainAgain">Nochmal</button>`;
+    S.dlg = { html: head + btns + '<button class="btn ghost" data-a="closeTrain">Zum Pfad</button>' };
+    return;
+  }
   let lines = '';
   if (g.mode === 'atc' || g.mode === 'doubles') lines = `<div class="row"><span>Darts</span><b>${r.darts}</b></div><div class="row"><span>Trefferquote</span><b>${pct(r.rate)}</b></div>`;
   if (g.mode === 'score20') lines = `<div class="row"><span>Punkte</span><b>${r.points}</b></div><div class="row"><span>Ø pro Aufnahme</span><b>${fmt(r.points / r.rounds)}</b></div><div class="row"><span>Treffer ${tName(r.target)}</span><b>${pct(r.rate)}</b></div><div class="row"><span>${topName(r.target)}</span><b>${pct(r.trebleRate)}</b></div>`;
@@ -1017,6 +1155,13 @@ const actions = {
     S.sets = (S.sets || []).filter((x) => x.id !== v); render();
     await db.archiveSet(v).catch(() => flash('Nicht entfernt'));
   },
+  trainSub(v) { S.trainSub = v; S.pathPage = null; render(); },
+  pathPage(v) { S.pathPage = Math.max(0, Math.min(49, Number(v))); render(); },
+  levelDlg(v) { S.dlg = { html: levelDialog(Number(v), false) }; render(); },
+  dailyDlg() { S.dlg = { html: levelDialog(0, true) }; render(); },
+  startLevel(v) { if (S.busy) return; const n = Number(v); S.dlg = null; S.tab = 'train'; startTrain('level', { level: n, def: LV.makeLevel(n) }); },
+  startDaily() { if (S.busy) return; S.dlg = null; S.tab = 'train'; startTrain('daily', { daily: today(), def: LV.dailyLevel(today(), pathProgress().current) }); },
+  levelNext() { const n = S.train.settings.level + 1; S.train = null; S.pathPage = null; startTrain('level', { level: n, def: LV.makeLevel(n) }); },
   quickTrain(v) {
     if (S.busy) return;
     const r = trainResult(v);
@@ -1043,7 +1188,7 @@ const actions = {
   },
   endTrain() {
     const g = S.train;
-    const r = L.replayTraining(g.mode, S.tThrows, g.settings);
+    const r = replay(g.mode, S.tThrows, g.settings);
     if (g.mode === 'c121' && r.attempts > 0) { finishTrain(r); return render(); }
     S.dlg = { html: `<div class="c h2">Training beenden?</div><div class="lbl">Nicht abgeschlossene Runden zählen nicht in den Verlauf, die Würfe aber in die Heatmap.</div>
       <button class="btn" data-a="dlgClose">Weiter trainieren</button><button class="btn ghost" data-a="quitTrain">Beenden</button>` };
@@ -1052,7 +1197,9 @@ const actions = {
   async quitTrain() {
     const g = S.train;
     queue = queue.then(() => db.updateGame(g.id, { status: 'finished', finished_at: new Date().toISOString() }).catch(() => {}));
-    S.train = null; S.tThrows = []; S.dlg = null; S.hist = null; render();
+    S.running = S.running.filter((x) => x.id !== g.id);
+    if (S.hist) S.hist = [...S.hist.filter((x) => x.id !== g.id), { ...g, status: 'finished', throws: S.tThrows.map((x) => ({ ...x, player_id: S.me.id })) }];
+    S.train = null; S.tThrows = []; S.dlg = null; render();
   },
   trainAgain() { const g = S.train; S.train = null; startTrain(g.mode, g.settings); },
   closeTrain() { S.train = null; S.tThrows = []; S.dlg = null; render(); },
