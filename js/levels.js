@@ -36,13 +36,31 @@ const GOOD_DOUBLES = [20, 16, 8, 10, 12, 18, 4, 2, 14, 6];
 export function chapterOf(n) { return Math.ceil(n / PER_CHAPTER); }
 
 // Aufgabe für Level n (1..500); seed erlaubt Varianten (Tages-Challenge)
+// Kennung einer Aufgabe, um Wiederholungen zu erkennen
+const levelKey = (lv) => [lv.type, lv.seg, lv.mult, lv.seq && lv.seq[0], lv.start, lv.points].join(':');
+const cache = new Map();
+
+// Level n so erzeugen, dass es sich von den drei Leveln davor unterscheidet
 export function makeLevel(n, seed = n) {
+  if (seed !== n) return rawLevel(n, seed);
+  if (cache.has(n)) return cache.get(n);
+  const recent = [];
+  for (let i = 1; i <= 3 && n - i >= 1; i++) { const p = makeLevel(n - i); recent.push(levelKey(p), p.seg); }
+  let lv = rawLevel(n, n);
+  for (let tryNo = 1; tryNo < 25 && (recent.includes(levelKey(lv)) || (lv.seg && recent.includes(lv.seg))); tryNo++) lv = rawLevel(n, n + tryNo * 1000);
+  cache.set(n, lv);
+  return lv;
+}
+
+function rawLevel(n, seed) {
   const tier = chapterOf(n) - 1;               // 0..24
   const r01 = ((n - 1) % PER_CHAPTER) / (PER_CHAPTER - 1); // 0..1 innerhalb des Kapitels
   const r = rng(seed * 7919 + 17);
   let type = FOCUS[tier];
   // etwa jede dritte Aufgabe wiederholt einen früheren Schwerpunkt
   if (type === 'mixed' || (tier > 0 && r() < 0.3)) type = pick(r, FOCUS.slice(0, Math.max(1, tier)).filter((x) => x !== 'mixed'));
+  // schon im ersten Kapitel ab und zu Bull oder eine kurze Reihenfolge
+  else if (tier <= 1 && r() < 0.4) type = pick(r, ['bull', 'seq']);
   const ease = Math.max(0.45, 1 - tier * 0.022 - r01 * 0.12); // kleiner = schwerer
   const lv = { n, type, tier };
   if (type === 'hit') {
