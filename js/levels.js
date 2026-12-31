@@ -61,6 +61,8 @@ function rawLevel(n, seed) {
   if (type === 'mixed' || (tier > 0 && r() < 0.3)) type = pick(r, FOCUS.slice(0, Math.max(1, tier)).filter((x) => x !== 'mixed'));
   // schon im ersten Kapitel ab und zu Bull oder eine kurze Reihenfolge
   else if (tier <= 1 && r() < 0.4) type = pick(r, ['bull', 'seq']);
+  // in den ersten 10 Leveln noch keine Reihenfolge-Aufgaben
+  if (n <= 10 && type === 'seq') type = r() < 0.5 ? 'hit' : 'bull';
   const ease = Math.max(0.45, 1 - tier * 0.022 - r01 * 0.12); // kleiner = schwerer
   const lv = { n, type, tier };
   if (type === 'hit') {

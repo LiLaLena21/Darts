@@ -1175,7 +1175,7 @@ const actions = {
 };
 
 // Fehler anzeigen und zur Analyse in der Datenbank ablegen
-const APP_VERSION = 'v24';
+const APP_VERSION = 'v25';
 function reportError(err, action) {
   console.error(err);
   const msg = String((err && err.message) || err).slice(0, 300);
